@@ -28,7 +28,7 @@ import { Pagination } from "@/lib/interfaces/pagination";
 import { Member } from "@/lib/models/member";
 import { useModal } from "@/lib/providers/modal-provider";
 import { MemberService } from "@/lib/services/member.service";
-import { FolderOpenDot, Link2Off, Search } from "lucide-react";
+import { FolderOpenDot, Link2Off, MessageCircle, Search } from "lucide-react";
 import { _Translator, useFormatter, useTranslations } from "next-intl";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -380,6 +380,7 @@ const MemberRows = ({
   startTransition,
   setMembersPromise,
 }: MemberRowsProps) => {
+  const router = useRouter();
   const format = useFormatter();
   const { openModal } = useModal();
   const memberService = new MemberService();
@@ -475,6 +476,27 @@ const MemberRows = ({
 
       <TableCell>
         <div className="flex justify-center items-center gap-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant="outline"
+                onClick={() =>
+                  router.push(
+                    `/chat?directUserId=${encodeURIComponent(member.id)}`,
+                  )
+                }
+                data-slot={`chat-member-${member.id}`}
+              >
+                <MessageCircle />
+              </Button>
+            </TooltipTrigger>
+
+            <TooltipContent>
+              <p>{t("start_chat")}</p>
+            </TooltipContent>
+          </Tooltip>
+
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

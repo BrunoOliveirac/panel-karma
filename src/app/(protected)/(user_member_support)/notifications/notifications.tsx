@@ -7,6 +7,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
+import { getNotificationIntlParams } from "@/lib/helpers/notification-content";
 import { useNotificationStream } from "@/lib/hooks/use-notification-stream";
 import {
   Notification,
@@ -29,6 +30,7 @@ import {
   MailOpen,
   PackageOpenIcon,
   Search,
+  Ticket,
   UserCircle,
   type LucideIcon,
 } from "lucide-react";
@@ -41,6 +43,7 @@ const notificationIconRecord: Record<string, React.ReactNode> = {
   system: <Cog size={16} />,
   project: <FolderOpenDot size={16} />,
   user: <UserCircle size={16} />,
+  ticket: <Ticket size={16} />,
 };
 
 const notificationFilters: {
@@ -77,11 +80,24 @@ export default function Notifications() {
   >([]);
 
   const itemsRef = useRef(items);
+  const queryRef = useRef(query);
   const requestIdRef = useRef(0);
 
   const debouncedSetQuery = useDebouncedCallback((value: string) => {
-    setQuery(value.trim());
+    const trimmed = value.trim();
+    if (trimmed === queryRef.current) return;
+
+    queryRef.current = trimmed;
+    setIsLoading(true);
+    setQuery(trimmed);
   }, 300);
+
+  const handleSelectTab = (tab: NotificationStatus) => {
+    if (tab === selectedTab) return;
+
+    setIsLoading(true);
+    setSelectedTab(tab);
+  };
 
   useEffect(() => {
     itemsRef.current = items;
@@ -94,9 +110,6 @@ export default function Notifications() {
   const fetchList = useCallback(
     async (nextPage: number, mode: "replace" | "append") => {
       const requestId = ++requestIdRef.current;
-
-      if (mode === "append") setIsLoadingMore(true);
-      else setIsLoading(true);
 
       try {
         const response = await notificationService.getNotifications({
@@ -136,8 +149,38 @@ export default function Notifications() {
   );
 
   useEffect(() => {
-    fetchList(1, "replace");
-  }, [fetchList]);
+    let active = true;
+    const requestId = ++requestIdRef.current;
+
+    notificationService
+      .getNotifications({
+        page: 1,
+        query,
+        status: selectedTab,
+      })
+      .then((response) => {
+        if (!active || requestId !== requestIdRef.current) return;
+
+        setItems(response.notifications);
+        setHasMore(response.hasMore);
+        setCounts(response.counts);
+        setPage(1);
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error(error);
+      })
+      .finally(() => {
+        if (!active || requestId !== requestIdRef.current) return;
+
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [notificationService, query, selectedTab]);
 
   useEffect(() => {
     return subscribeToStreamNotification(({ notification, latestPromise }) => {
@@ -182,8 +225,9 @@ export default function Notifications() {
    */
   const reloadList = () => {
     setPendingNotifications([]);
+    setIsLoading(true);
     refreshNotifications();
-    fetchList(1, "replace");
+    void fetchList(1, "replace");
   };
 
   /**
@@ -297,7 +341,7 @@ export default function Notifications() {
             <NotificationSidebar
               counts={counts}
               selectedTab={selectedTab}
-              onSelectTab={setSelectedTab}
+              onSelectTab={handleSelectTab}
               onReadAll={applyLocalReadAll}
             />
           </div>
@@ -314,7 +358,10 @@ export default function Notifications() {
               isLoadingMore={isLoadingMore}
               notifications={items}
               onDelete={applyLocalDelete}
-              onLoadMore={() => fetchList(page + 1, "append")}
+              onLoadMore={() => {
+                setIsLoadingMore(true);
+                void fetchList(page + 1, "append");
+              }}
               onMarkAsRead={applyLocalRead}
             />
           )}
@@ -674,23 +721,4 @@ function notificationMatchesRefreshBanner(
   return [notification.actor?.name, notification.referenceLabel].some((value) =>
     value?.toLowerCase().includes(term),
   );
-}
-
-function getNotificationIntlParams(
-  notification: Notification,
-): Record<string, string> {
-  switch (notification.code) {
-    case "linked_by_user":
-    case "unlinked_by_user":
-      return { name: notification.referenceLabel ?? "" };
-
-    case "linked_to_project":
-      return {
-        project: notification.referenceLabel ?? "",
-        name: notification.actor?.name ?? "",
-      };
-
-    default:
-      return {};
-  }
 }

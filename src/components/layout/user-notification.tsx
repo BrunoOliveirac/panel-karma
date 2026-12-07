@@ -8,10 +8,11 @@ import {
   useNotificationStream,
   withLocalReadState,
 } from "@/lib/hooks/use-notification-stream";
+import { getNotificationIntlParams } from "@/lib/helpers/notification-content";
 import { NotificationService } from "@/lib/services/notification.service";
 import { cn } from "@/lib/utils/cn";
 import { richIntl } from "@/lib/utils/rich-intl";
-import { Bell, Cog, FolderOpenDot, UserCircle } from "lucide-react";
+import { Bell, Cog, FolderOpenDot, Ticket, UserCircle } from "lucide-react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { Suspense, use, useMemo } from "react";
 import { toast } from "sonner";
@@ -37,6 +38,7 @@ const notificationIconRecord: Record<string, React.ReactNode> = {
   system: <Cog size={16} />,
   project: <FolderOpenDot size={16} />,
   user: <UserCircle size={16} />,
+  ticket: <Ticket size={16} />,
 };
 
 export default function UserNotification() {
@@ -118,27 +120,10 @@ function NotificationItems({
    * @returns The content of the notification.
    */
   const setContentNotification = (notification: Notification) => {
-    let intlParams: Record<string, string> = {};
-
-    switch (notification.code) {
-      case "linked_by_user":
-        intlParams = { name: notification.referenceLabel ?? "" };
-        break;
-
-      case "unlinked_by_user":
-        intlParams = { name: notification.referenceLabel ?? "" };
-        break;
-
-      case "linked_to_project":
-        intlParams = {
-          project: notification.referenceLabel ?? "",
-          name: notification.actor?.name ?? "",
-        };
-
-        break;
-    }
-
-    return t.rich(notification.code, { ...intlParams, ...richIntl });
+    return t.rich(notification.code, {
+      ...getNotificationIntlParams(notification),
+      ...richIntl,
+    });
   };
 
   /**
@@ -188,104 +173,110 @@ function NotificationItems({
     }
   };
 
-  return notifications.length > 0 ? (
+  return (
     <div>
-      <div className="flex justify-between items-center gap-2 px-3 mb-4">
-        <p>{t("notifications")}</p>
+      {notifications.length > 0 ? (
+        <div>
+          <div className="flex justify-between items-center gap-2 px-3 mb-4">
+            <p>{t("notifications")}</p>
 
-        <Button
-          size="sm"
-          className="rounded-sm"
-          disabled={!hasUnreadNotifications}
-          onClick={markAllNotificationsAsRead}
-          variant={hasUnreadNotifications ? "default" : "outline"}
-        >
-          {t("mark_all_as_read")}
-        </Button>
-      </div>
-
-      <div className="grid gap-2">
-        {notifications.map((notification, index) => (
-          <div key={notification.id}>
-            {!index && <Separator />}
-
-            <div className="group flex items-start gap-2 rounded-md transition px-5 py-2">
-              <div
-                className={cn(
-                  "rounded-md p-1.5",
-                  notification.read
-                    ? "bg-black/20 text-black dark:bg-white/20 dark:text-white"
-                    : "bg-primary/40 text-primary",
-                )}
-              >
-                <div className="relative">
-                  {notificationIconRecord[notification.type]}
-
-                  {!notification.read && (
-                    <span className="absolute -top-2 -left-2 bg-primary text-white rounded-full w-3 h-3 flex items-center justify-center text-xs"></span>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-sm line-clamp-2">
-                  {setContentNotification(notification)}
-                </p>
-
-                <p className="text-xs text-muted-foreground my-1">
-                  {format.relativeTime(
-                    Math.min(
-                      new Date(notification.createdAt).getTime(),
-                      now.getTime(),
-                    ),
-                    now,
-                  )}
-                </p>
-
-                <div className="flex gap-2">
-                  {!notification.read && (
-                    <Button
-                      size="xs"
-                      className="rounded-sm"
-                      onClick={() => markNotificationAsRead(notification.id)}
-                    >
-                      {t("mark_as_read")}
-                    </Button>
-                  )}
-
-                  <Button
-                    size="xs"
-                    variant="destructive"
-                    className="rounded-sm"
-                    onClick={() => deleteNotification(notification.id)}
-                  >
-                    {t("delete")}
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            <Separator />
+            <Button
+              size="sm"
+              className="rounded-sm"
+              disabled={!hasUnreadNotifications}
+              onClick={markAllNotificationsAsRead}
+              variant={hasUnreadNotifications ? "default" : "outline"}
+            >
+              {t("mark_all_as_read")}
+            </Button>
           </div>
-        ))}
 
-        <PopoverClose asChild>
-          <Link
-            href="/notifications"
-            className="rounded-sm max-w-28 mx-auto w-full transition bg-primary hover:bg-primary/80 text-white p-2 text-center mt-2"
-          >
-            {t("view_all")}
-          </Link>
-        </PopoverClose>
-      </div>
+          <div className="grid gap-2">
+            {notifications.map((notification, index) => (
+              <div key={notification.id}>
+                {!index && <Separator />}
+
+                <div className="group flex items-start gap-2 rounded-md transition px-5 py-2">
+                  <div
+                    className={cn(
+                      "rounded-md p-1.5",
+                      notification.read
+                        ? "bg-black/20 text-black dark:bg-white/20 dark:text-white"
+                        : "bg-primary/40 text-primary",
+                    )}
+                  >
+                    <div className="relative">
+                      {notificationIconRecord[notification.type]}
+
+                      {!notification.read && (
+                        <span className="absolute -top-2 -left-2 bg-primary text-white rounded-full w-3 h-3 flex items-center justify-center text-xs"></span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-sm line-clamp-2">
+                      {setContentNotification(notification)}
+                    </p>
+
+                    <p className="text-xs text-muted-foreground my-1">
+                      {format.relativeTime(
+                        Math.min(
+                          new Date(notification.createdAt).getTime(),
+                          now.getTime(),
+                        ),
+                        now,
+                      )}
+                    </p>
+
+                    <div className="flex gap-2">
+                      {!notification.read && (
+                        <Button
+                          size="xs"
+                          className="rounded-sm"
+                          onClick={() =>
+                            markNotificationAsRead(notification.id)
+                          }
+                        >
+                          {t("mark_as_read")}
+                        </Button>
+                      )}
+
+                      <Button
+                        size="xs"
+                        variant="destructive"
+                        className="rounded-sm"
+                        onClick={() => deleteNotification(notification.id)}
+                      >
+                        {t("delete")}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className="px-3 pb-3">{t("notifications")}</p>
+
+          <p className="text-center text-gray-600 dark:text-gray-400 text-sm">
+            {t("notifications_not_found")}
+          </p>
+        </>
+      )}
+
+      <PopoverClose asChild>
+        <Link
+          href="/notifications"
+          className="rounded-sm max-w-28 flex justify-center items-center mx-auto w-full transition bg-primary hover:bg-primary/80 text-white p-1.5 text-center mt-3"
+        >
+          {t("view_all")}
+        </Link>
+      </PopoverClose>
     </div>
-  ) : (
-    <>
-      <p className="px-3">{t("notifications")}</p>
-
-      <p className="text-center text-gray-600 dark:text-gray-400 text-sm">
-        {t("notifications_not_found")}
-      </p>
-    </>
   );
 }

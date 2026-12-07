@@ -129,6 +129,27 @@ describe("TicketCardActions", () => {
     );
     expect(cancelTicket).toHaveBeenCalledWith("t1");
   });
+ 
+  it("lets the owner only open the chat for an in-progress ticket from the list", async () => {
+    render(
+      <TicketCardActions
+        viewerType={UserTypeEnum.USER}
+        ticket={ticket({
+          status: TicketStatusEnum.IN_PROGRESS,
+          supportId: "s1",
+        })}
+      />,
+    );
+
+    await user.click(screen.getByTestId("ticket-actions"));
+
+    const actionSlots = screen
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("data-slot"))
+      .filter((slot) => slot?.startsWith("ticket-action-"));
+
+    expect(actionSlots).toEqual(["ticket-action-open-chat"]);
+  });
 
   it("opens the linked chat without confirming", async () => {
     render(
