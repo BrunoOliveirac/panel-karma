@@ -63,6 +63,7 @@ export class SidebarItemMock {
 
   public MEMBER_SIDEBAR_ITEMS: SidebarItem[] = [
     HOME_SIDEBAR_ITEM,
+    { name: "chat", path: "/chat", icon: MessageCircle },
     ...USER_MEMBER_SIDEBAR_ITEMS,
     PROFILE_SIDEBAR_ITEM,
   ];

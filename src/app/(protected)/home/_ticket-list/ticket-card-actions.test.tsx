@@ -130,7 +130,7 @@ describe("TicketCardActions", () => {
     expect(cancelTicket).toHaveBeenCalledWith("t1");
   });
  
-  it("lets the owner resolve an in-progress ticket between open chat and cancel", async () => {
+  it("lets the owner only open the chat for an in-progress ticket from the list", async () => {
     render(
       <TicketCardActions
         viewerType={UserTypeEnum.USER}
@@ -148,22 +148,7 @@ describe("TicketCardActions", () => {
       .map((button) => button.getAttribute("data-slot"))
       .filter((slot) => slot?.startsWith("ticket-action-"));
 
-    expect(actionSlots).toEqual([
-      "ticket-action-open-chat",
-      "ticket-action-resolve",
-      "ticket-action-cancel",
-    ]);
-
-    await user.click(screen.getByTestId("ticket-action-resolve"));
-
-    expect(Swal.fire).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "resolve_title",
-        text: "resolve_description",
-      }),
-    );
-    expect(resolveTicket).toHaveBeenCalledWith("t1");
-    expect(toast.success).toHaveBeenCalledWith("ticket_resolved");
+    expect(actionSlots).toEqual(["ticket-action-open-chat"]);
   });
 
   it("opens the linked chat without confirming", async () => {

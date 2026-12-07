@@ -10,6 +10,8 @@ export const api = axios.create({
   headers: { "Content-Type": "application/json" },
 });
 
+const RAW_MEDIA_KEYS = new Set(["avatar", "cover", "image", "audio"]);
+
 api.interceptors.request.use((config) => {
   if (config.data && !(config.data instanceof FormData)) {
     const payload = config.data;
@@ -17,11 +19,21 @@ api.interceptors.request.use((config) => {
     if (
       typeof payload === "object" &&
       payload !== null &&
-      !Array.isArray(payload) &&
-      "avatar" in payload
+      !Array.isArray(payload)
     ) {
-      const { avatar, ...rest } = payload as Record<string, unknown>;
-      config.data = { ...stripHtmlDeep(rest), avatar };
+      const record = payload as Record<string, unknown>;
+      const preserved: Record<string, unknown> = {};
+      const rest: Record<string, unknown> = {};
+
+      for (const [key, value] of Object.entries(record)) {
+        if (RAW_MEDIA_KEYS.has(key)) {
+          preserved[key] = value;
+        } else {
+          rest[key] = value;
+        }
+      }
+
+      config.data = { ...stripHtmlDeep(rest), ...preserved };
     } else {
       config.data = stripHtmlDeep(payload);
     }

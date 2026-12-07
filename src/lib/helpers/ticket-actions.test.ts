@@ -49,14 +49,14 @@ describe("ticketCardActions", () => {
     }
   });
 
-  it("lets the owner open the chat, resolve, and cancel while it is in progress", () => {
+  it("lets the owner only open the chat while it is in progress (closing happens inside chat)", () => {
     for (const role of [UserTypeEnum.USER, UserTypeEnum.MEMBER]) {
       expect(
         ticketCardActions(role, {
           status: TicketStatusEnum.IN_PROGRESS,
           supportId: "s1",
         }),
-      ).toEqual(["open_chat", "resolve", "cancel"]);
+      ).toEqual(["open_chat"]);
     }
   });
 

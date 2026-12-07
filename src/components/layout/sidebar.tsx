@@ -3,6 +3,7 @@ import { useLocale } from "@/lib/hooks/use-locale";
 import { useLogout } from "@/lib/hooks/use-logout";
 import { SidebarItemMock } from "@/lib/mocks/sidebar-item.mock";
 import { useModal } from "@/lib/providers/modal-provider";
+import { useChatStore } from "@/lib/store/use-chat-store";
 import { LocaleOptions, LocaleType } from "@/lib/types/locale-type";
 import { cn } from "@/lib/utils/cn";
 import Cookies from "js-cookie";
@@ -27,6 +28,7 @@ export default function Sidebar() {
   const t = useTranslations("sidebar");
   const { changeLocale } = useLocale();
   const sidebarItems = new SidebarItemMock().get(data!.user!.type);
+  const unreadChatsCount = useChatStore((state) => state.unreadChatsCount);
   const [selectedLocale, setSelectedLocale] = useState(data?.locale);
 
   /**
@@ -47,7 +49,7 @@ export default function Sidebar() {
 
   return (
     <aside className="flex flex-1 flex-col justify-between items-center gap-4 min-w-12 py-4 bg-[#7c79d429] rounded-4xl">
-      <div>
+      <div className="w-full">
         <button
           onClick={() => router.push("/")}
           className="flex items-center mx-auto"
@@ -60,7 +62,7 @@ export default function Sidebar() {
           />
         </button>
 
-        <div className="flex flex-col items-center gap-4 overflow-y-auto h-[calc(100dvh-184px)] pt-6">
+        <div className="flex w-full flex-col items-center gap-4 overflow-y-auto h-[calc(100dvh-184px)] pt-6 px-2">
           {sidebarItems.map((sidebarItem) => (
             <Tooltip key={sidebarItem.name}>
               <TooltipTrigger asChild>
@@ -68,11 +70,20 @@ export default function Sidebar() {
                   key={sidebarItem.name}
                   href={sidebarItem.path}
                   className={cn(
-                    "text-primary hover:scale-125 hover:text-(--active-primary) transition-transform",
+                    "text-primary hover:scale-125 hover:text-(--active-primary) transition-transform relative",
                     pathname === sidebarItem.path && "text-(--active-primary)",
                   )}
                 >
                   <sidebarItem.icon size={20} />
+
+                  {sidebarItem.name === "chat" && unreadChatsCount > 0 ? (
+                    <span
+                      data-slot="chat-unread-badge"
+                      className="pointer-events-none absolute -top-1.5 -right-2 bg-primary min-w-4.5 h-4.5 px-1 text-white rounded-full flex items-center justify-center text-[10px] font-semibold leading-none"
+                    >
+                      {unreadChatsCount > 99 ? "99+" : unreadChatsCount}
+                    </span>
+                  ) : null}
                 </Link>
               </TooltipTrigger>
 

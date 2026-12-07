@@ -74,7 +74,7 @@ export function ticketCardActions(
   }
 
   if (ticket.status === TicketStatusEnum.IN_PROGRESS) {
-    return menu(["resolve", "cancel"]);
+    return menu([]);
   }
 
   return menu([]);
