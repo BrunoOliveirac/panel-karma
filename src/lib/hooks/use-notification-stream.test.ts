@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { setMockLoggedUser } from "@/lib/mocks/logged-user.mock";
 import { LatestNotificationsResponse, Notification } from "@/lib/models/notification";
 import {
@@ -67,6 +67,7 @@ describe("useNotificationStream", () => {
   });
 
   afterEach(() => {
+    cleanup();
     global.EventSource = originalEventSource;
   });
 
@@ -149,5 +150,47 @@ describe("useNotificationStream", () => {
         expect.objectContaining({ notification: null }),
       );
     });
+  });
+
+  it("parses wrapped notification payloads and default message events", async () => {
+    const { result } = renderHook(() => useNotificationStream());
+    const listener = jest.fn();
+    let unsubscribe: (() => void) | undefined;
+
+    act(() => {
+      unsubscribe = result.current.subscribeToStreamNotification(listener);
+    });
+
+    act(() => {
+      MockEventSource.instances[0].emit(
+        "message",
+        JSON.stringify({
+          notification: { id: "n3", code: "ticket_accepted" },
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(listener).toHaveBeenCalledWith(
+        expect.objectContaining({
+          notification: expect.objectContaining({
+            id: "n3",
+            code: "ticket_accepted",
+          }),
+        }),
+      );
+    });
+
+    listener.mockClear();
+
+    act(() => {
+      unsubscribe?.();
+      MockEventSource.instances[0].emit(
+        "notification",
+        JSON.stringify({ data: { id: "n4", code: "ticket_resolved" } }),
+      );
+    });
+
+    expect(listener).not.toHaveBeenCalled();
   });
 });

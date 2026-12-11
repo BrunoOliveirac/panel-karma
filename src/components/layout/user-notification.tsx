@@ -26,6 +26,7 @@ import {
 import { Spinner } from "../ui/spinner";
 import Link from "next/link";
 import { Separator } from "../ui/separator";
+import { useDesktopNotifications } from "@/lib/hooks/use-desktop-notifications";
 
 interface UserNotificationProps {
   notificationsPromise: Promise<LatestNotificationsResponse>;
@@ -48,11 +49,22 @@ export default function UserNotification() {
     markNotificationReadLocally,
     markAllNotificationsReadLocally,
   } = useNotificationStream();
+  const { permission, requestPermission } = useDesktopNotifications();
+
+  const handleBellClick = () => {
+    if (permission === "default") {
+      void requestPermission();
+    }
+  };
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <button type="button" className="relative">
+      <PopoverTrigger asChild data-slot="user-notification-bell">
+        <button
+          type="button"
+          className="relative"
+          onClick={handleBellClick}
+        >
           <Bell className="text-primary" size={20} />
 
           {notificationsPromise && (

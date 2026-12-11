@@ -34,3 +34,28 @@ export function getNotificationIntlParams(
   }
 }
 
+type MarkupTranslator = {
+  markup: (
+    key: string,
+    values?: Record<string, string | ((chunks: string) => string)>,
+  ) => string;
+};
+
+/**
+ * Format a system notification into plain text suitable for OS desktop notifications.
+ * @param t - Next-intl translator scoped to the "notifications" namespace.
+ * @param notification - Notification record to format.
+ * @returns Plain-text notification message with markup stripped.
+ */
+export function formatNotificationPlainText(
+  t: MarkupTranslator,
+  notification: Notification,
+): string {
+  const formatted = t.markup(notification.code, {
+    ...getNotificationIntlParams(notification),
+    strong: (chunks) => chunks,
+  });
+
+  return formatted.replace(/<[^>]+>/g, "").trim();
+}
+
