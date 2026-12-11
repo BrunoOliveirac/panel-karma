@@ -20,8 +20,10 @@ test("Should open notifications as member", async ({ memberPage }) => {
   await openNotificationsSmoke(memberPage);
 });
 
-test("Should open notifications as admin", async ({ adminPage }) => {
-  await openNotificationsSmoke(adminPage);
+test("Should redirect admin away from notifications", async ({ adminPage }) => {
+  await adminPage.goto("/notifications");
+  await adminPage.waitForURL("/dashboard");
+  await expect(adminPage).toHaveTitle(/Dashboard/);
 });
 
 test("Should open notifications as support", async ({ supportPage }) => {

@@ -1,6 +1,9 @@
 import { UserTypeEnum } from "../enums/user-type.enum";
 import { Notification } from "../models/notification";
-import { getNotificationIntlParams } from "./notification-content";
+import {
+  formatNotificationPlainText,
+  getNotificationIntlParams,
+} from "./notification-content";
 
 const mockUser = {
   id: "u1",
@@ -89,6 +92,24 @@ describe("getNotificationIntlParams", () => {
     expect(
       getNotificationIntlParams(buildNotification({ code: "unknown_code" })),
     ).toEqual({});
+  });
+});
+
+describe("formatNotificationPlainText", () => {
+  it("formats a notification to plain text stripping markup tags", () => {
+    const t = {
+      markup: jest.fn(
+        (_key: string, values?: Record<string, unknown>) =>
+          `Your request <strong>${values?.ticket}</strong> was accepted by <strong>${values?.name}</strong>.`,
+      ),
+    };
+
+    expect(
+      formatNotificationPlainText(
+        t,
+        buildNotification({ code: "ticket_accepted" }),
+      ),
+    ).toBe("Your request Printer issue was accepted by Bob Support.");
   });
 });
 
