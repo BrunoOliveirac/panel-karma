@@ -28,7 +28,7 @@ O **Karma Panel** é uma aplicação web que simula um painel de gestão — o t
 
 Este repositório foi criado para **praticar e demonstrar** habilidades de desenvolvimento frontend: organização de código, formulários, listagens com filtros e paginação, autenticação, controle de acesso por perfil, internacionalização e testes automatizados.
 
-> **Importante:** trata-se de um projeto de estudo, não de um produto final. A estrutura do painel prevê várias áreas (home, CRM, chat, dashboard), mas **apenas alguns fluxos estão implementados de ponta a ponta** no momento.
+> **Importante:** trata-se de um projeto de estudo, não de um produto final. Quase todos os fluxos previstos (chamados na home, chat em tempo real, CRM, membros, suportes, perfil e notificações) já funcionam de ponta a ponta; apenas o **Dashboard (Admin)** segue como placeholder.
 
 ### Tipos de usuário e acessos
 
@@ -37,24 +37,24 @@ Existem quatro perfis. Depois do login, cada um cai em uma tela inicial diferent
 | Perfil | Tela inicial | Papel no sistema |
 | ------ | ------------ | ---------------- |
 | **Admin** | `/dashboard` | Administra a equipe de suporte |
-| **Usuário** | `/home` | Dono da conta: gerencia o CRM e os membros da equipe |
-| **Membro** | `/clients` | Colaborador vinculado a um usuário; acessa o CRM, sem gerenciar membros |
-| **Suporte** | `/chat` | Atendimento (tela ainda em construção) |
+| **Usuário** | `/home` | Dono da conta: acompanha chamados, usa o chat e gerencia o CRM e os membros da equipe |
+| **Membro** | `/home` | Colaborador vinculado a um usuário; acompanha chamados, usa o chat e acessa o CRM, sem gerenciar membros |
+| **Suporte** | `/home` | Atende chamados na fila compartilhada e conversa via chat com usuários e membros |
 
 #### Matriz de acesso
 
 | Recurso | Admin | Usuário | Membro | Suporte |
 | ------- | :---: | :-----: | :----: | :-----: |
 | **Perfil** | Sim | Sim | Sim | Sim |
-| **Notificações** | Sim | Sim | Sim | Sim |
+| **Notificações** | — | Sim | Sim | Sim |
+| **Home (Chamados)** | — | Sim | Sim | Sim |
+| **Chat** | — | Sim | Sim | Sim |
 | **Suportes** | Sim | — | — | — |
 | **Membros** | — | Sim | — | — |
 | **Clientes** | — | Sim | Sim | — |
 | **Projetos** | — | Sim | Sim | — |
 | **Setores** | — | Sim | Sim | — |
 | **Dashboard** | Placeholder | — | — | — |
-| **Home** | — | Placeholder | — | — |
-| **Chat** | — | — | — | Placeholder |
 
 Login e cadastro são públicos. O cadastro sempre cria uma conta do tipo **Usuário**.
 
@@ -67,9 +67,18 @@ Recursos disponíveis para **Admin**, **Usuário**, **Membro** e **Suporte**:
 | Fluxo | O que dá para fazer |
 | ----- | ------------------- |
 | **Perfil** | Ver e editar nome, e-mail e senha; enviar, recortar ou remover avatar |
-| **Notificações** | Centro de notificações com busca, abas (todas / não lidas / lidas), contadores, carregar mais, marcar como lida (uma ou todas) e excluir. O sino no topo mostra as últimas notificações e atualiza em tempo real (SSE) |
 
 A aplicação também tem **login**, **cadastro** (com checklist de força da senha), **vários idiomas** (português Brasil/Portugal, inglês, espanhol e romeno) e **tema claro/escuro**.
+
+#### Usuário, Membro e Suporte
+
+Recursos compartilhados entre **Usuário**, **Membro** e **Suporte**:
+
+| Fluxo | O que dá para fazer |
+| ----- | ------------------- |
+| **Home (Chamados)** | Cards com contadores por status (abertos, em andamento, resolvidos, cancelados e total), listagem paginada com busca (texto ou código `#`), filtro por status e intervalo de datas, atualizações em tempo real via **SSE** (`/api/tickets/stream`) e exportação para **XLSX** (todos, página atual ou selecionados). **Usuário** e **Membro** abrem novos chamados pelo botão de suporte na barra lateral, acompanham seus chamados, abrem o chat vinculado e podem resolver ou cancelar. **Suporte** vê a fila compartilhada de chamados abertos, aceita chamados (iniciando o chat automaticamente), abre o chat e resolve ou cancela atendimentos |
+| **Chat** | Conversas em tempo real via **WebSocket** com badge de conversas não lidas na barra lateral, busca e abas (**Ativos** e **Histórico** de chamados encerrados). Suporta texto multilinha, envio de imagens (com compressão) e áudios, resposta a mensagens (reply), carregamento incremental do histórico e leitura sincronizada. Inclui **chat de chamado** vinculado ao ticket (com encerramento do atendimento) e **chat direto** permanente entre **Usuário** e **Membro** vinculados |
+| **Notificações** | Centro de notificações com busca, abas (todas / não lidas / lidas), contadores, carregar mais, marcar como lida (uma ou todas) e excluir. O sino no topo mostra as últimas notificações, atualiza em tempo real (**SSE**) e dispara **notificações do sistema (Desktop Notifications)** ao receber mensagens no chat ou notificações via SSE |
 
 #### Admin
 
@@ -81,29 +90,29 @@ A aplicação também tem **login**, **cadastro** (com checklist de força da se
 
 | Fluxo | O que dá para fazer |
 | ----- | ------------------- |
-| **Clientes** | Listar em cards (todas / favoritas), buscar, paginar, cadastrar e editar (nome, e-mail, telefone, orçamento, setor, observações), favoritar e excluir |
-| **Projetos** | Listar, buscar, filtrar por cliente, paginar, cadastrar, editar, ativar/desativar e excluir |
-| **Setores** | Listar, buscar, paginar, cadastrar, editar, ativar/desativar e excluir |
-| **Membros** | Listar membros vinculados, buscar, paginar, criar membro, vincular um usuário existente por e-mail, gerenciar projetos do membro e desvincular |
+| **Clientes** | Listar em cards (todas / favoritas), buscar, paginar, cadastrar e editar (nome, e-mail, telefone, orçamento, setor, observações, **avatar e capa com upload/recorte**), favoritar, excluir e **exportar para XLSX** (todos, página atual ou selecionados) |
+| **Projetos** | Listar, buscar, filtrar por cliente, paginar, cadastrar, editar, ativar/desativar, excluir e **exportar para XLSX** (todos, página atual ou selecionados) |
+| **Setores** | Listar, buscar, paginar, cadastrar, editar, ativar/desativar, excluir e **exportar para XLSX** (todos, página atual ou selecionados) |
+| **Membros** | Listar membros vinculados, buscar, paginar, criar membro, vincular um usuário existente por e-mail, gerenciar projetos do membro, desvincular e **exportar para XLSX** (todos, página atual ou selecionados) |
 
 #### Membro
 
-Mesmos fluxos de **Clientes**, **Projetos** e **Setores** do usuário. **Não** acessa a gestão de membros nem a home do dono da conta.
+Mesmos fluxos de **Clientes**, **Projetos** e **Setores** (incluindo exportação XLSX), além de **Home (Chamados)**, **Chat**, **Perfil** e **Notificações**. **Não** acessa a gestão de membros.
 
 #### Suporte
 
-A tela de chat (`/chat`) ainda é um placeholder. O suporte já acessa **perfil** e **notificações**.
+Acessa **Home (Chamados)**, **Chat**, **Perfil** e **Notificações**.
 
 #### Telas ainda em construção
 
-Dashboard (admin), home (usuário) e chat (suporte) existem na navegação, mas ainda não têm fluxo completo.
+Apenas **Dashboard (admin)** existe na navegação como placeholder e ainda não tem fluxo completo.
 
 ### Autenticação e sessão
 
 - O token fica em cookie **httpOnly** e vale até a **meia-noite** do dia do login.
 - Após **3 horas de inatividade**, a sessão é encerrada automaticamente.
 - O logout revoga o token na API.
-- Tentativas inválidas de login e conta bloqueada (muitas falhas) são tratadas na tela.
+- Tentativas inválidas de login, conta bloqueada (muitas falhas) e **rate limit (`429`)** são tratados na interface; o proxy interno encaminha o IP do cliente (`X-Forwarded-For`) para a API.
 
 ### Tecnologias utilizadas
 
@@ -113,6 +122,8 @@ Em termos simples, o projeto foi construído com:
 - **[TypeScript](https://www.typescriptlang.org/)** — JavaScript com tipagem, para reduzir erros
 - **[Tailwind CSS](https://tailwindcss.com/)** — estilização visual
 - **[React Query](https://tanstack.com/query)** — busca e atualização de dados da API
+- **[Zustand](https://zustand.docs.pmnd.rs/)** — gerenciamento de estado global (usuário logado, chat, título)
+- **[SheetJS (`xlsx`)](https://sheetjs.com/)** — exportação de listagens para planilhas XLSX
 - **[Jest](https://jestjs.io/)** — testes unitários de componentes
 - **[Playwright](https://playwright.dev/)** — testes end-to-end (simulam o uso real no navegador)
 
@@ -164,16 +175,20 @@ Acesse [http://localhost:3000](http://localhost:3000).
 | Comando | Descrição |
 | ------- | --------- |
 | `npm run dev` | Inicia o projeto em modo de desenvolvimento |
+| `npm run dev:staging` | Inicia em modo de desenvolvimento carregando `.env.staging` |
 | `npm run build` | Gera a versão otimizada para produção |
+| `npm run build:staging` | Gera o build usando `.env.staging` |
 | `npm run start` | Roda a versão de produção (requer `build` antes) |
+| `npm run start:staging` | Roda o build de produção carregando `.env.staging` |
 | `npm run lint` | Verifica problemas de código |
 | `npm test` | Executa os testes unitários (Jest) |
+| `npm run test:e2e` | Executa os testes end-to-end (Playwright) em modo headless |
 | `npm run watch:e2e` | Abre a interface do Playwright para rodar testes e2e |
 
 ### Testes automatizados
 
-- **Testes unitários:** validam componentes isolados (formulários, listagens, etc.).
-- **Testes e2e:** abrem o navegador de verdade e simulam cliques, preenchimento de campos e navegação. Há suites por domínio (auth, clientes, setores, projetos, suportes, membros, perfil e acesso por perfil).
+- **Testes unitários:** validam componentes, hooks, helpers e serviços isolados.
+- **Testes e2e:** abrem o navegador de verdade e simulam cliques, preenchimento de campos e navegação. Há suites por domínio (auth, clientes, setores, projetos, suportes, membros, perfil, notificações — incluindo desktop notifications —, chamados e acesso por perfil, incluindo chat).
 
 Para os testes e2e, o servidor precisa estar rodando (`npm run dev`) em outro terminal:
 
@@ -200,7 +215,7 @@ panel-karma/
 └── public/           # Imagens e ícones estáticos
 ```
 
-As chamadas à API passam por rotas internas (`/api/backend` e `/api/notifications/stream`), que encaminham o token de sessão.
+As chamadas à API passam por rotas internas (`/api/backend`, `/api/notifications/stream` e `/api/tickets/stream`), que encaminham o token de sessão e o IP do cliente. O chat em tempo real conecta diretamente ao endpoint WebSocket da API (`/ws`) autenticado via ticket de uso único (`/ws/ticket`).
 
 ### Observações para recrutadores
 
@@ -232,7 +247,7 @@ As chamadas à API passam por rotas internas (`/api/backend` e `/api/notificatio
 
 This repository was built to **practice and showcase** frontend development skills: code organization, forms, searchable paginated lists, authentication, role-based access, internationalization, and automated testing.
 
-> **Note:** this is a study project, not a finished product. The panel layout includes several areas (home, CRM, chat, dashboard), but **only a few flows are fully implemented end to end** at the moment.
+> **Note:** this is a study project, not a finished product. Most planned flows (tickets on home, real-time chat, CRM, members, support staff, profile, and notifications) already work end to end; only the **Admin Dashboard** remains a placeholder.
 
 ### User types and access
 
@@ -241,24 +256,24 @@ There are four roles. After login, each one lands on a different home screen and
 | Role | Home screen | Role in the system |
 | ---- | ----------- | ------------------ |
 | **Admin** | `/dashboard` | Manages the support staff |
-| **User** | `/home` | Account owner: manages the CRM and team members |
-| **Member** | `/clients` | Collaborator linked to a user; can use the CRM, but cannot manage members |
-| **Support** | `/chat` | Support desk (screen still a placeholder) |
+| **User** | `/home` | Account owner: tracks tickets, uses chat, and manages the CRM and team members |
+| **Member** | `/home` | Collaborator linked to a user; tracks tickets, uses chat, and uses the CRM, without managing members |
+| **Support** | `/home` | Handles tickets from the shared open queue and chats with users and members |
 
 #### Access matrix
 
 | Feature | Admin | User | Member | Support |
 | ------- | :---: | :--: | :----: | :-----: |
 | **Profile** | Yes | Yes | Yes | Yes |
-| **Notifications** | Yes | Yes | Yes | Yes |
+| **Notifications** | — | Yes | Yes | Yes |
+| **Home (Tickets)** | — | Yes | Yes | Yes |
+| **Chat** | — | Yes | Yes | Yes |
 | **Support staff** | Yes | — | — | — |
 | **Members** | — | Yes | — | — |
 | **Clients** | — | Yes | Yes | — |
 | **Projects** | — | Yes | Yes | — |
 | **Sectors** | — | Yes | Yes | — |
 | **Dashboard** | Placeholder | — | — | — |
-| **Home** | — | Placeholder | — | — |
-| **Chat** | — | — | — | Placeholder |
 
 Login and registration are public. Registration always creates a **User** account.
 
@@ -271,9 +286,18 @@ Available to **Admin**, **User**, **Member**, and **Support**:
 | Flow | What you can do |
 | ---- | --------------- |
 | **Profile** | View and update name, email, and password; upload, crop, or remove an avatar |
-| **Notifications** | Notification center with search, tabs (all / unread / read), counts, load more, mark as read (one or all), and delete. The top-bar bell shows the latest items and refreshes in real time (SSE) |
 
 The app also includes **login**, **registration** (with a live password-strength checklist), **multiple languages** (Brazilian/European Portuguese, English, Spanish, and Romanian), and **light/dark theme**.
+
+#### User, Member, and Support
+
+Shared across **User**, **Member**, and **Support**:
+
+| Flow | What you can do |
+| ---- | --------------- |
+| **Home (Tickets)** | Live status count cards (open, in progress, resolved, cancelled, and all), paginated list with search (text or `#` code), status and date-range filters, real-time updates via **SSE** (`/api/tickets/stream`), and **XLSX export** (all, current page, or selected). **User** and **Member** open new tickets from the sidebar support button, track their tickets, open the linked chat, and resolve or cancel. **Support** views the shared open queue, accepts tickets (auto-creating the chat), opens the chat, and resolves or cancels tickets |
+| **Chat** | Real-time conversations over **WebSocket** with an unread conversations badge in the sidebar, search, and tabs (**Active** and **History** of closed tickets). Supports multiline text, compressed image and audio attachments, message replies, incremental history loading, and synced read state. Includes **ticket chat** (with end-support action) and permanent **direct chat** between linked **User** and **Member** accounts |
+| **Notifications** | Notification center with search, tabs (all / unread / read), counts, load more, mark as read (one or all), and delete. The top-bar bell shows the latest items, refreshes in real time (**SSE**), and triggers **OS/browser Desktop Notifications** when receiving chat messages or SSE notifications |
 
 #### Admin
 
@@ -285,29 +309,29 @@ The app also includes **login**, **registration** (with a live password-strength
 
 | Flow | What you can do |
 | ---- | --------------- |
-| **Clients** | Card grid (all / favorites), search, paginate, create and edit (name, email, phone, budget, sector, notes), favorite, and delete |
-| **Projects** | List, search, filter by client, paginate, create, edit, activate/deactivate, and delete |
-| **Sectors** | List, search, paginate, create, edit, activate/deactivate, and delete |
-| **Members** | List linked members, search, paginate, create a member, link an existing user by email, manage the member's projects, and unlink |
+| **Clients** | Card grid (all / favorites), search, paginate, create and edit (name, email, phone, budget, sector, notes, **avatar and cover upload/crop**), favorite, delete, and **export to XLSX** (all, current page, or selected) |
+| **Projects** | List, search, filter by client, paginate, create, edit, activate/deactivate, delete, and **export to XLSX** (all, current page, or selected) |
+| **Sectors** | List, search, paginate, create, edit, activate/deactivate, delete, and **export to XLSX** (all, current page, or selected) |
+| **Members** | List linked members, search, paginate, create a member, link an existing user by email, manage the member's projects, unlink, and **export to XLSX** (all, current page, or selected) |
 
 #### Member
 
-Same **Clients**, **Projects**, and **Sectors** flows as the user. Members **cannot** manage other members or open the account owner's home page.
+Same **Clients**, **Projects**, and **Sectors** flows (including XLSX export), plus **Home (Tickets)**, **Chat**, **Profile**, and **Notifications**. Members **cannot** manage other members.
 
 #### Support
 
-The chat screen (`/chat`) is still a placeholder. Support users already have **profile** and **notifications**.
+Has access to **Home (Tickets)**, **Chat**, **Profile**, and **Notifications**.
 
 #### Screens still in progress
 
-Dashboard (admin), home (user), and chat (support) appear in navigation but do not have a complete flow yet.
+Only **Dashboard (admin)** remains a placeholder in navigation and does not have a complete flow yet.
 
 ### Authentication and session
 
 - The token is stored in an **httpOnly** cookie and lasts until **midnight** on the login day.
 - After **3 hours of inactivity**, the session ends automatically.
 - Logout revokes the token on the API.
-- Invalid credentials and locked accounts (too many failed attempts) are handled on the login screen.
+- Invalid credentials, locked accounts (too many failed attempts), and **rate limiting (`429`)** are handled in the UI; the internal proxy forwards the client IP (`X-Forwarded-For`) to the API.
 
 ### Tech stack
 
@@ -317,6 +341,8 @@ In plain terms, the project uses:
 - **[TypeScript](https://www.typescriptlang.org/)** — typed JavaScript for fewer runtime errors
 - **[Tailwind CSS](https://tailwindcss.com/)** — visual styling
 - **[React Query](https://tanstack.com/query)** — fetching and updating API data
+- **[Zustand](https://zustand.docs.pmnd.rs/)** — global state management (logged user, chat, page title)
+- **[SheetJS (`xlsx`)](https://sheetjs.com/)** — XLSX spreadsheet exports
 - **[Jest](https://jestjs.io/)** — unit tests for components
 - **[Playwright](https://playwright.dev/)** — end-to-end tests (real browser automation)
 
@@ -368,16 +394,20 @@ Visit [http://localhost:3000](http://localhost:3000).
 | Command | Description |
 | ------- | ----------- |
 | `npm run dev` | Starts the app in development mode |
+| `npm run dev:staging` | Starts development mode loading `.env.staging` |
 | `npm run build` | Builds the optimized production bundle |
+| `npm run build:staging` | Builds using `.env.staging` |
 | `npm run start` | Runs the production build (run `build` first) |
+| `npm run start:staging` | Runs the production build loading `.env.staging` |
 | `npm run lint` | Checks code quality |
 | `npm test` | Runs unit tests (Jest) |
+| `npm run test:e2e` | Runs end-to-end tests (Playwright) headlessly |
 | `npm run watch:e2e` | Opens the Playwright UI for e2e tests |
 
 ### Automated tests
 
-- **Unit tests:** validate isolated components (forms, lists, etc.).
-- **E2e tests:** open a real browser and simulate clicks, form input, and navigation. Suites are grouped by domain (auth, clients, sectors, projects, supports, members, profile, and role-based access).
+- **Unit tests:** validate isolated components, hooks, helpers, and services.
+- **E2e tests:** open a real browser and simulate clicks, form input, and navigation. Suites are grouped by domain (auth, clients, sectors, projects, supports, members, profile, notifications — including desktop notifications —, tickets, and role-based access including chat).
 
 For e2e tests, the dev server must be running (`npm run dev`) in another terminal:
 
@@ -404,7 +434,7 @@ panel-karma/
 └── public/           # Static images and icons
 ```
 
-API calls go through internal routes (`/api/backend` and `/api/notifications/stream`), which forward the session token.
+API calls go through internal routes (`/api/backend`, `/api/notifications/stream`, and `/api/tickets/stream`), which forward the session token and client IP. Real-time chat connects directly to the API's WebSocket endpoint (`/ws`) authenticated via a single-use ticket (`/ws/ticket`).
 
 ### Notes for recruiters
 
