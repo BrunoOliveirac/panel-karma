@@ -1,9 +1,4 @@
-import { UserTypeEnum } from "@/lib/enums/user-type.enum";
 import { apiMock } from "@/lib/mocks/api.mock";
-import {
-  mockLoggedUser,
-  setMockLoggedUser,
-} from "@/lib/mocks/logged-user.mock";
 import { TicketStatusEnum } from "../enums/ticket-status.enum";
 import { TicketService } from "./ticket.service";
 
@@ -14,7 +9,7 @@ jest.mock("@/lib/client/axios", () => ({
 describe("TicketService", () => {
   const service = new TicketService();
 
-  it("counts tickets by the logged user id", async () => {
+  it("counts tickets for the authenticated user", async () => {
     const counts = {
       open: 1,
       inProgress: 0,
@@ -22,32 +17,14 @@ describe("TicketService", () => {
       cancelled: 0,
       all: 1,
     };
+
     apiMock.get.mockResolvedValue({ data: counts });
 
     await expect(service.countTickets()).resolves.toEqual(counts);
-    expect(apiMock.get).toHaveBeenCalledWith("/tickets/counts", {
-      params: { userId: mockLoggedUser.id },
-    });
+    expect(apiMock.get).toHaveBeenCalledWith("/tickets/counts");
   });
 
-  it("counts tickets by the logged support id", async () => {
-    setMockLoggedUser({
-      ...mockLoggedUser,
-      id: "s1",
-      type: UserTypeEnum.SUPPORT,
-    });
-    apiMock.get.mockResolvedValue({
-      data: { open: 2, inProgress: 1, resolved: 0, cancelled: 0, all: 3 },
-    });
-
-    await service.countTickets();
-
-    expect(apiMock.get).toHaveBeenCalledWith("/tickets/counts", {
-      params: { supportId: "s1" },
-    });
-  });
-
-  it("creates a ticket for the logged user", async () => {
+  it("creates a ticket for the authenticated user", async () => {
     apiMock.post.mockResolvedValue({ data: "t1" });
 
     await expect(
@@ -57,22 +34,15 @@ describe("TicketService", () => {
     expect(apiMock.post).toHaveBeenCalledWith("/tickets/create", {
       title: "Printer",
       description: "Paper jam",
-      userId: mockLoggedUser.id,
     });
   });
 
-  it("accepts a ticket as the logged support", async () => {
-    setMockLoggedUser({
-      ...mockLoggedUser,
-      id: "s1",
-      type: UserTypeEnum.SUPPORT,
-    });
+  it("accepts a ticket as the authenticated support", async () => {
     apiMock.post.mockResolvedValue({ data: "ok" });
 
     await expect(service.acceptTicket("t1")).resolves.toBe("ok");
     expect(apiMock.post).toHaveBeenCalledWith("/tickets/accept", {
       ticketId: "t1",
-      supportId: "s1",
     });
   });
 
@@ -104,7 +74,6 @@ describe("TicketService", () => {
       params: {
         page: 2,
         pageSize: 5,
-        userId: mockLoggedUser.id,
         query: "printer",
         status: TicketStatusEnum.IN_PROGRESS,
         startDate: "2026-09-01",
@@ -120,19 +89,7 @@ describe("TicketService", () => {
     });
 
     expect(apiMock.get).toHaveBeenCalledWith("/tickets/list", {
-      params: { page: 1, pageSize: 5, userId: mockLoggedUser.id },
-    });
-
-    setMockLoggedUser({
-      ...mockLoggedUser,
-      id: "s1",
-      type: UserTypeEnum.SUPPORT,
-    });
-
-    await service.listTickets({ page: 1, pageSize: 5 });
-
-    expect(apiMock.get).toHaveBeenCalledWith("/tickets/list", {
-      params: { page: 1, pageSize: 5, supportId: "s1" },
+      params: { page: 1, pageSize: 5 },
     });
   });
 });

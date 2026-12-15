@@ -1,4 +1,3 @@
-import { mockLoggedUser } from "@/lib/mocks/logged-user.mock";
 import { apiMock } from "@/lib/mocks/api.mock";
 import { Sector } from "@/lib/models/sector";
 import { SectorService } from "./sector.service";
@@ -13,28 +12,21 @@ describe("SectorService", () => {
   it("lists sectors for the logged user", async () => {
     apiMock.get.mockResolvedValue({ data: [{ id: "s1" }] });
     await expect(service.getAllSectors()).resolves.toEqual([{ id: "s1" }]);
-    expect(apiMock.get).toHaveBeenCalledWith(
-      `/sectors/list/${mockLoggedUser.id}`,
-    );
+    expect(apiMock.get).toHaveBeenCalledWith("/sectors/list");
   });
 
   it("lists active sectors for the logged user", async () => {
     apiMock.get.mockResolvedValue({ data: [{ id: "s1" }] });
     await expect(service.getAllActiveSectors()).resolves.toEqual([{ id: "s1" }]);
-    expect(apiMock.get).toHaveBeenCalledWith(
-      `/sectors/list-actives/${mockLoggedUser.id}`,
-    );
+    expect(apiMock.get).toHaveBeenCalledWith("/sectors/list-actives");
   });
 
-  it("upserts a sector with the logged user id", async () => {
+  it("upserts a sector", async () => {
     apiMock.post.mockResolvedValue({ data: "s1" });
     const sector = { id: "s1", name: "Finance" } as Sector;
 
     await expect(service.upsertSector(sector)).resolves.toBe("s1");
-    expect(apiMock.post).toHaveBeenCalledWith("/sectors/upsert", {
-      ...sector,
-      userId: mockLoggedUser.id,
-    });
+    expect(apiMock.post).toHaveBeenCalledWith("/sectors/upsert", sector);
   });
 
   it("deletes a sector", async () => {

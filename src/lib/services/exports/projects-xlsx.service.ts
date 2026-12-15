@@ -1,7 +1,6 @@
 import { Project } from "@/lib/models/project";
 import { exportToExcel } from "./base-xlsx.service";
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import {
   ExportCurrentPageParams,
   ExportSelectedParams,
@@ -14,11 +13,7 @@ export class ProjectsXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const user = getLoggedUser();
-
-    const projects = (await api.get<Project[]>(`/projects/list/${user.id}`))
-      .data;
-
+    const projects = (await api.get<Project[]>("/projects/list")).data;
     this.export({ locale, t, data: projects });
   }
 

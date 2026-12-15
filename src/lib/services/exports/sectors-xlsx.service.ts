@@ -1,5 +1,4 @@
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import { Sector } from "@/lib/models/sector";
 import { exportToExcel } from "./base-xlsx.service";
 import {
@@ -14,8 +13,7 @@ export class SectorsXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const user = getLoggedUser();
-    const sectors = (await api.get<Sector[]>(`/sectors/list/${user.id}`)).data;
+    const sectors = (await api.get<Sector[]>("/sectors/list")).data;
     this.export({ locale, t, data: sectors });
   }
 

@@ -1,5 +1,4 @@
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import {
   ExportCurrentPageParams,
   ExportSelectedParams,
@@ -14,10 +13,7 @@ export class MembersXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const user = getLoggedUser();
-    const members = (await api.get<Member[]>(`/members/list-all/${user.id}`))
-      .data;
-
+    const members = (await api.get<Member[]>("/members/list-all")).data;
     this.export({ locale, t, data: members });
   }
 
@@ -38,9 +34,8 @@ export class MembersXlsxService {
     locale,
     dataIds,
   }: ExportSelectedParams): Promise<void> {
-    const user = getLoggedUser();
     const members = (
-      await api.post<Member[]>(`/members/list-by-ids/${user.id}`, {
+      await api.post<Member[]>("/members/list-by-ids", {
         ids: dataIds,
       })
     ).data;

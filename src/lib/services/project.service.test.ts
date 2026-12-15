@@ -1,4 +1,3 @@
-import { mockLoggedUser } from "@/lib/mocks/logged-user.mock";
 import { apiMock } from "@/lib/mocks/api.mock";
 import { Project } from "@/lib/models/project";
 import { ProjectService } from "./project.service";
@@ -13,28 +12,21 @@ describe("ProjectService", () => {
   it("lists projects for the logged user", async () => {
     apiMock.get.mockResolvedValue({ data: [{ id: "p1" }] });
     await expect(service.getAllProjects()).resolves.toEqual([{ id: "p1" }]);
-    expect(apiMock.get).toHaveBeenCalledWith(
-      `/projects/list/${mockLoggedUser.id}`,
-    );
+    expect(apiMock.get).toHaveBeenCalledWith("/projects/list");
   });
 
   it("lists active projects for the logged user", async () => {
     apiMock.get.mockResolvedValue({ data: [{ id: "p1" }] });
     await expect(service.getAllActiveProjects()).resolves.toEqual([{ id: "p1" }]);
-    expect(apiMock.get).toHaveBeenCalledWith(
-      `/projects/list-actives/${mockLoggedUser.id}`,
-    );
+    expect(apiMock.get).toHaveBeenCalledWith("/projects/list-actives");
   });
 
-  it("upserts a project with the logged user id", async () => {
+  it("upserts a project", async () => {
     apiMock.post.mockResolvedValue({ data: "p1" });
     const project = { id: "p1", name: "Project" } as Project;
 
     await expect(service.upsertProject(project)).resolves.toBe("p1");
-    expect(apiMock.post).toHaveBeenCalledWith("/projects/upsert", {
-      ...project,
-      userId: mockLoggedUser.id,
-    });
+    expect(apiMock.post).toHaveBeenCalledWith("/projects/upsert", project);
   });
 
   it("toggles a project active flag", async () => {

@@ -1,29 +1,22 @@
-import { getLoggedUser } from "../helpers/get-logged-user";
 import { Sector } from "../models/sector";
 import { api } from "../client/axios";
 
 export class SectorService {
   /**
-   * Get all sectors for the current user.
+   * Get all sectors for the authenticated user.
    * @returns An array of sectors.
    */
   public getAllSectors = async (): Promise<Sector[]> => {
-    const user = getLoggedUser();
-    const sectors = (await api.get<Sector[]>(`/sectors/list/${user.id}`)).data;
+    const sectors = (await api.get<Sector[]>("/sectors/list")).data;
     return sectors;
   };
 
   /**
-   * Get all active sectors for the current user.
+   * Get all active sectors for the authenticated user.
    * @returns An array of active sectors.
    */
   public getAllActiveSectors = async (): Promise<Sector[]> => {
-    const user = getLoggedUser();
-
-    const sectors = (
-      await api.get<Sector[]>(`/sectors/list-actives/${user.id}`)
-    ).data;
-
+    const sectors = (await api.get<Sector[]>("/sectors/list-actives")).data;
     return sectors;
   };
 
@@ -33,9 +26,7 @@ export class SectorService {
    * @returns The id of the created or updated sector.
    */
   public upsertSector = async (sector: Sector): Promise<string> => {
-    const user = getLoggedUser();
-    sector.userId = user.id;
-    const response = await api.post<string>(`/sectors/upsert`, sector);
+    const response = await api.post<string>("/sectors/upsert", sector);
     return response.data;
   };
 

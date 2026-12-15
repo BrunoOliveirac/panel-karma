@@ -1,5 +1,4 @@
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import {
   ExportCurrentPageParams,
   ExportSelectedParams,
@@ -20,9 +19,7 @@ export class ClientsXlsxService {
     t,
     data,
   }: IExportParams & { data?: Client[] }): Promise<void> {
-    const clients =
-      data ??
-      (await api.get<Client[]>(`/clients/list/${getLoggedUser().id}`)).data;
+    const clients = data ?? (await api.get<Client[]>("/clients/list")).data;
     this.export({ locale, t, data: clients });
   }
 

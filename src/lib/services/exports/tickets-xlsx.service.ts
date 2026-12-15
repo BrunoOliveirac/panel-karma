@@ -1,7 +1,5 @@
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import { formatTicketCode } from "@/lib/helpers/merge-ticket";
-import { UserTypeEnum } from "@/lib/enums/user-type.enum";
 import {
   ExportCurrentPageParams,
   ExportSelectedParams,
@@ -16,12 +14,7 @@ export class TicketsXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const tickets = (
-      await api.get<Ticket[]>("/tickets/list-all", {
-        params: scopeParams(),
-      })
-    ).data;
-
+    const tickets = (await api.get<Ticket[]>("/tickets/list-all")).data;
     this.export({ locale, t, data: tickets });
   }
 
@@ -43,11 +36,7 @@ export class TicketsXlsxService {
     dataIds,
   }: ExportSelectedParams): Promise<void> {
     const tickets = (
-      await api.post<Ticket[]>(
-        "/tickets/list-by-ids",
-        { ids: dataIds },
-        { params: scopeParams() },
-      )
+      await api.post<Ticket[]>("/tickets/list-by-ids", { ids: dataIds })
     ).data;
 
     this.export({ locale, t, data: tickets });
@@ -88,12 +77,6 @@ export class TicketsXlsxService {
 
     exportToExcel(data, "tickets");
   }
-}
-
-function scopeParams() {
-  const user = getLoggedUser();
-  if (user.type === UserTypeEnum.SUPPORT) return { supportId: user.id };
-  return { userId: user.id };
 }
 
 function formatDate(value: string | null | undefined, locale: string) {
