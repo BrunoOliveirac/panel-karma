@@ -1,35 +1,87 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
+
+const FORMULA_INJECTION_REGEX = /^[=+\-@]/;
+
+/**
+ * Neutraliza Formula Injection (CSV/Excel Injection) prefixando com apóstrofo (')
+ * qualquer string que comece com =, +, - ou @.
+ */
+export function sanitizeExcelCell(value: unknown): unknown {
+  if (typeof value === "string" && FORMULA_INJECTION_REGEX.test(value)) {
+    return `'${value}`;
+  }
+
+  return value;
+}
+
+function buildWorkbook(
+  data: Record<string, any>[],
+  sheetName: string,
+): ExcelJS.Workbook {
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet(sheetName);
+
+  if (data.length === 0) {
+    return workbook;
+  }
+
+  const headers = Object.keys(data[0]);
+  worksheet.columns = headers.map((header) => ({
+    header: String(sanitizeExcelCell(header)),
+    key: header,
+  }));
+
+  for (const row of data) {
+    const sanitizedRow: Record<string, unknown> = {};
+
+    for (const header of headers) {
+      sanitizedRow[header] = sanitizeExcelCell(row[header]);
+    }
+
+    worksheet.addRow(sanitizedRow);
+  }
+
+  return workbook;
+}
 
 /**
  * Transforma dados e faz o download direto no browser (Client-side)
  */
-export function exportToExcel(
+export async function exportToExcel(
   data: Record<string, any>[],
   filename: string,
   sheetName = "Planilha1",
-) {
-  // 1. Cria a worksheet a partir dos dados JSON
-  const worksheet = XLSX.utils.json_to_sheet(data);
+): Promise<void> {
+  const workbook = buildWorkbook(data, sheetName);
+  const buffer = await workbook.xlsx.writeBuffer();
 
-  // 2. Cria o workbook (arquivo excel)
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
 
-  // 3. Dispara o download no navegador
-  XLSX.writeFile(workbook, `${filename}.xlsx`);
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${filename}.xlsx`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /**
  * Caso precise gerar o buffer para enviar por API/Server Action
  */
-export function generateExcelBuffer(
+export async function generateExcelBuffer(
   data: Record<string, any>[],
   sheetName = "Planilha1",
-): Buffer {
-  const worksheet = XLSX.utils.json_to_sheet(data);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+): Promise<Buffer> {
+  const workbook = buildWorkbook(data, sheetName);
+  const buffer = await workbook.xlsx.writeBuffer();
 
-  return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+  return Buffer.from(buffer);
 }

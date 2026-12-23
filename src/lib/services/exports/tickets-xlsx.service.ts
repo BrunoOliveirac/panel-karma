@@ -15,7 +15,7 @@ export class TicketsXlsxService {
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
     const tickets = (await api.get<Ticket[]>("/tickets/list-all")).data;
-    this.export({ locale, t, data: tickets });
+    await this.export({ locale, t, data: tickets });
   }
 
   /**
@@ -23,7 +23,7 @@ export class TicketsXlsxService {
    * @param exportParams - locale, translation function and tickets
    */
   public exportCurrentPage(exportParams: ExportCurrentPageParams<Ticket>) {
-    this.export(exportParams);
+    return this.export(exportParams);
   }
 
   /**
@@ -39,7 +39,7 @@ export class TicketsXlsxService {
       await api.post<Ticket[]>("/tickets/list-by-ids", { ids: dataIds })
     ).data;
 
-    this.export({ locale, t, data: tickets });
+    await this.export({ locale, t, data: tickets });
   }
 
   /**
@@ -48,11 +48,11 @@ export class TicketsXlsxService {
    * @param param.locale - Locale used to format dates
    * @param param.t - Translation function used for the column names
    */
-  private export({
+  private async export({
     t,
     locale,
     data: tickets,
-  }: ExportCurrentPageParams<Ticket>) {
+  }: ExportCurrentPageParams<Ticket>): Promise<void> {
     const data = [...tickets]
       .sort((a, b) => {
         const byCode =
@@ -75,7 +75,7 @@ export class TicketsXlsxService {
         [t("completion_date")]: formatDate(ticket.finishedAt, locale),
       }));
 
-    exportToExcel(data, "tickets");
+    await exportToExcel(data, "tickets");
   }
 }
 
