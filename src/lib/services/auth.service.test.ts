@@ -1,61 +1,48 @@
-import { apiMock } from "@/lib/mocks/api.mock";
+import axios from "axios";
 import { AuthService } from "./auth.service";
 
-jest.mock("@/lib/client/axios", () => ({
-  api: require("@/lib/mocks/api.mock").apiMock,
+jest.mock("axios", () => ({
+  post: jest.fn(),
 }));
 
+const axiosPostMock = axios.post as jest.Mock;
+
 describe("AuthService", () => {
-  const fetchMock = jest.fn();
   const service = new AuthService();
 
   beforeEach(() => {
-    fetchMock.mockResolvedValue({ ok: true });
-    global.fetch = fetchMock as unknown as typeof fetch;
-    apiMock.post.mockResolvedValue({ data: "jwt-token" });
+    axiosPostMock.mockReset();
+    axiosPostMock.mockResolvedValue({ data: { ok: true } });
   });
 
-  it("logs in and persists the token cookie", async () => {
+  it("logs in directly through the BFF /api/login endpoint", async () => {
     await service.login({ email: "user@email.com", password: "password1" });
 
-    expect(apiMock.post).toHaveBeenCalledWith("/auth/login", {
-      email: "user@email.com",
-      password: "password1",
-    });
-    expect(fetchMock).toHaveBeenCalledWith("/api/login", {
-      method: "POST",
-      credentials: "include",
-      body: "jwt-token",
-    });
+    expect(axiosPostMock).toHaveBeenCalledWith(
+      "/api/login",
+      {
+        email: "user@email.com",
+        password: "password1",
+      },
+      { withCredentials: true },
+    );
   });
 
-  it("registers and persists the token cookie", async () => {
+  it("registers directly through the BFF /api/register endpoint", async () => {
     await service.register({
       name: "Jane",
       email: "jane@email.com",
       password: "Password1!",
     });
 
-    expect(apiMock.post).toHaveBeenCalledWith("/auth/register", {
-      name: "Jane",
-      email: "jane@email.com",
-      password: "Password1!",
-    });
-    expect(fetchMock).toHaveBeenCalledWith("/api/login", {
-      method: "POST",
-      credentials: "include",
-      body: "jwt-token",
-    });
-  });
-
-  it("persists a token without calling the auth API", async () => {
-    await service.persistToken("fresh-token");
-
-    expect(apiMock.post).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledWith("/api/login", {
-      method: "POST",
-      credentials: "include",
-      body: "fresh-token",
-    });
+    expect(axiosPostMock).toHaveBeenCalledWith(
+      "/api/register",
+      {
+        name: "Jane",
+        email: "jane@email.com",
+        password: "Password1!",
+      },
+      { withCredentials: true },
+    );
   });
 });

@@ -56,7 +56,7 @@ test("Login with wrong credentials", async ({ page }) => {
 
   const loginResponse = page.waitForResponse(
     (response) =>
-      response.url().includes("/auth/login") &&
+      response.url().includes("/api/login") &&
       response.request().method() === "POST",
   );
 
@@ -77,6 +77,41 @@ test("Login with wrong credentials", async ({ page }) => {
       timeout: 5000,
     });
   }
+});
+
+test("Login stores HttpOnly access and refresh cookies without exposing tokens to JS", async ({
+  page,
+}) => {
+  await page.goto("/login");
+  await page.getByTestId("login-email").fill("user01@email.com");
+  await page.getByTestId("login-password").fill("User01@email.com");
+
+  const loginResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/login") &&
+      response.request().method() === "POST",
+  );
+
+  await page.getByTestId("login-submit").click();
+  const loginResponse = await loginResponsePromise;
+
+  expect(loginResponse.ok()).toBeTruthy();
+
+  const body = await loginResponse.json();
+  expect(body).toEqual({ ok: true });
+  expect(body.accessToken).toBeUndefined();
+  expect(body.refreshToken).toBeUndefined();
+
+  await page.waitForURL("/home");
+
+  const cookies = await page.context().cookies();
+  const accessCookie = cookies.find((c) => c.name === "access_token");
+  const refreshCookie = cookies.find((c) => c.name === "refresh_token");
+
+  expect(accessCookie).toBeDefined();
+  expect(accessCookie?.httpOnly).toBe(true);
+  expect(refreshCookie).toBeDefined();
+  expect(refreshCookie?.httpOnly).toBe(true);
 });
 
 test("Navigate to create account page", async ({ page }) => {

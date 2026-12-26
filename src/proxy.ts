@@ -1,21 +1,30 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  ACCESS_TOKEN_COOKIE,
+  REFRESH_TOKEN_COOKIE,
+} from "@/lib/server/bff-auth";
+
 export async function proxy(request: NextRequest) {
   const cookieStore = await cookies();
-  const token = cookieStore.get("token");
+
+  const hasSession = Boolean(
+    cookieStore.get(ACCESS_TOKEN_COOKIE)?.value ||
+    cookieStore.get(REFRESH_TOKEN_COOKIE)?.value,
+  );
 
   const isAuthRoute = ["/login", "/register"].includes(
     request.nextUrl.pathname,
   );
 
-  if (!token && !isAuthRoute) {
+  if (!hasSession && !isAuthRoute) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
   // Authenticated users on auth routes go to "/" so the client can
   // load /profile and then redirect to the correct home by user type
-  if (token && isAuthRoute) {
+  if (hasSession && isAuthRoute) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 

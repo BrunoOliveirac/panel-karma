@@ -1,70 +1,42 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
-const API_URL =
-  process.env.API_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:8080";
+import {
+  ACCESS_TOKEN_COOKIE,
+  API_URL,
+  browserIp,
+  clearAuthCookies,
+  REFRESH_TOKEN_COOKIE,
+  refreshSession,
+  setAuthCookies,
+} from "@/lib/server/bff-auth";
 
-/**
- * Next fills `x-forwarded-for` from the socket when the header is absent.
- * Only a literal IP is forwarded, so the API can key the bucket by the browser.
- */
-function browserIp(request: NextRequest): string | null {
-  const forwarded = request.headers.get("x-forwarded-for");
-  const candidate =
-    forwarded?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    "";
-
-  return isIp(candidate) ? candidate : null;
-}
-
-function isIp(value: string): boolean {
-  if (!value || value.length > 64) return false;
-
-  if (value.includes(":")) return /^[0-9a-fA-F:.]+$/.test(value);
-
-  const parts = value.split(".");
-  if (parts.length !== 4) return false;
-
-  return parts.every((part) => {
-    if (!/^\d{1,3}$/.test(part)) return false;
-    const octet = Number(part);
-    return octet >= 0 && octet <= 255;
-  });
-}
-
-async function proxyRequest(
-  request: NextRequest,
-  path: string[],
-): Promise<NextResponse> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("token")?.value;
-  const targetPath = path.join("/");
-  const url = `${API_URL}/${targetPath}${request.nextUrl.search}`;
-
+async function forwardToBackend(
+  url: string,
+  method: string,
+  contentType: string | null,
+  accessToken: string | undefined,
+  ip: string | null,
+  body: string | undefined,
+): Promise<Response> {
   const headers = new Headers();
-  const contentType = request.headers.get("Content-Type");
 
   if (contentType) headers.set("Content-Type", contentType);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-
-  const ip = browserIp(request);
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (ip) headers.set("X-Forwarded-For", ip);
 
-  const hasBody = !["GET", "HEAD"].includes(request.method);
-  const body = hasBody ? await request.text() : undefined;
-
-  const response = await fetch(url, {
-    method: request.method,
+  return fetch(url, {
+    method,
     headers,
     body,
     cache: "no-store",
   });
+}
 
+async function buildNextResponse(response: Response): Promise<NextResponse> {
   const responseBody = await response.text();
   const responseHeaders = new Headers();
+
   responseHeaders.set(
     "Content-Type",
     response.headers.get("Content-Type") || "application/json",
@@ -77,6 +49,65 @@ async function proxyRequest(
     status: response.status,
     headers: responseHeaders,
   });
+}
+
+async function proxyRequest(
+  request: NextRequest,
+  path: string[],
+): Promise<NextResponse> {
+  const cookieStore = await cookies();
+  let accessToken = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
+  const refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
+  const targetPath = path.join("/");
+  const url = `${API_URL}/${targetPath}${request.nextUrl.search}`;
+
+  const contentType = request.headers.get("Content-Type");
+  const ip = browserIp(request);
+  const hasBody = !["GET", "HEAD"].includes(request.method);
+  const body = hasBody ? await request.text() : undefined;
+
+  let refreshed = false;
+
+  if (!accessToken && refreshToken) {
+    const renewed = await refreshSession(refreshToken, ip);
+    refreshed = true;
+
+    if (renewed) {
+      setAuthCookies(cookieStore, renewed);
+      accessToken = renewed.accessToken;
+    } else {
+      clearAuthCookies(cookieStore);
+    }
+  }
+
+  let response = await forwardToBackend(
+    url,
+    request.method,
+    contentType,
+    accessToken,
+    ip,
+    body,
+  );
+
+  if (response.status === 401 && refreshToken && !refreshed) {
+    const renewed = await refreshSession(refreshToken, ip);
+
+    if (renewed) {
+      setAuthCookies(cookieStore, renewed);
+      response = await forwardToBackend(
+        url,
+        request.method,
+        contentType,
+        renewed.accessToken,
+        ip,
+        body,
+      );
+    } else {
+      clearAuthCookies(cookieStore);
+    }
+  }
+
+  return buildNextResponse(response);
 }
 
 type RouteContext = { params: Promise<{ path: string[] }> };

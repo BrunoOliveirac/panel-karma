@@ -4,17 +4,20 @@
 import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
 
-let tokenCookie: { value: string } | undefined;
+const cookieMap = new Map<string, { value: string }>();
 
 jest.mock("next/headers", () => ({
   cookies: jest.fn(async () => ({
-    get: () => tokenCookie,
+    get: (name: string) => cookieMap.get(name),
   })),
 }));
 
 describe("proxy", () => {
+  beforeEach(() => {
+    cookieMap.clear();
+  });
+
   it("redirects unauthenticated users away from protected routes", async () => {
-    tokenCookie = undefined;
     const response = await proxy(new NextRequest("http://localhost/clients"));
 
     expect(response.status).toBe(307);
@@ -22,22 +25,21 @@ describe("proxy", () => {
   });
 
   it("allows unauthenticated access to login and register", async () => {
-    tokenCookie = undefined;
     const response = await proxy(new NextRequest("http://localhost/login"));
 
     expect(response.headers.get("location")).toBeNull();
   });
 
   it("sends authenticated users away from auth routes", async () => {
-    tokenCookie = { value: "jwt-token" };
+    cookieMap.set("access_token", { value: "jwt-token" });
     const response = await proxy(new NextRequest("http://localhost/register"));
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("http://localhost/");
   });
 
-  it("lets authenticated users through protected routes", async () => {
-    tokenCookie = { value: "jwt-token" };
+  it("lets users through protected routes when only refresh_token is present", async () => {
+    cookieMap.set("refresh_token", { value: "refresh-opaque" });
     const response = await proxy(new NextRequest("http://localhost/clients"));
 
     expect(response.headers.get("location")).toBeNull();

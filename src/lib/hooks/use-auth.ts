@@ -5,7 +5,6 @@ import {
   useQueryClient,
   UseQueryResult,
 } from "@tanstack/react-query";
-import { endOfDay } from "date-fns";
 import Cookies from "js-cookie";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -42,7 +41,7 @@ export function useAuth() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
-  const [sessionExpired, setSessionExpired] = useState(false);
+  const [sessionExpired] = useState(false);
 
   const query: UseQueryResult<FetchAuth, Error> = useQuery({
     retry: false,
@@ -62,12 +61,15 @@ export function useAuth() {
 
     const home = UserRouteMap.get(user.type) ?? "/home";
 
-    if (!new SidebarItemMock().isAllowed(user.type, pathname) && pathname !== home) {
+    if (
+      !new SidebarItemMock().isAllowed(user.type, pathname) &&
+      pathname !== home
+    ) {
       router.replace(home);
     }
   }, [query.data?.user, pathname, router, sessionExpired]);
 
-  // If /profile fails, clear session and go to login
+  // If /profile fails (including after BFF refresh failure), clear session and go to login
   useEffect(() => {
     if (!query.isError || sessionExpired) return;
 
@@ -77,26 +79,6 @@ export function useAuth() {
       router.replace("/login");
     })();
   }, [query.isError, queryClient, router, sessionExpired]);
-
-  // Expire session at midnight (token is issued until end of day)
-  useEffect(() => {
-    if (!query.data?.user || sessionExpired) return;
-
-    const timeLeft = endOfDay(new Date()).getTime() - Date.now();
-
-    async function expireSession() {
-      setSessionExpired(true);
-      await clearSession();
-    }
-
-    if (timeLeft <= 0) {
-      expireSession();
-      return;
-    }
-
-    const timeout = setTimeout(expireSession, timeLeft);
-    return () => clearTimeout(timeout);
-  }, [query.data?.user, sessionExpired]);
 
   const acknowledgeSessionExpired = useCallback(() => {
     queryClient.clear();
