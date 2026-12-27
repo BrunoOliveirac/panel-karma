@@ -1,9 +1,7 @@
-import { QueryClient } from "@tanstack/react-query";
 import axios from "axios";
 
+import { handleUnauthorizedSession } from "@/lib/client/session";
 import { stripHtmlDeep } from "@/lib/utils/sanitize-html";
-
-const queryClient = new QueryClient();
 
 export const api = axios.create({
   baseURL: "/api/backend",
@@ -53,16 +51,7 @@ api.interceptors.response.use(
       requestUrl.includes("/auth/register");
 
     // Login/register 401s are handled by the form; do not force a session reset.
-    if (status === 401 && !isAuthAttempt) {
-      queryClient.clear();
-
-      await fetch("/api/logout", {
-        method: "POST",
-        credentials: "include",
-      });
-
-      window.location.href = "/login";
-    }
+    if (status === 401 && !isAuthAttempt) await handleUnauthorizedSession();
 
     return Promise.reject(error);
   },

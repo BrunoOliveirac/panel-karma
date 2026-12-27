@@ -1,5 +1,9 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
+import {
+  registerSessionExpiredListener,
+  resetUnauthorizedSession,
+} from "../client/session";
 import { ChatMessageKindEnum } from "../enums/chat-message-kind.enum";
 import { ChatStatusEnum } from "../enums/chat-status.enum";
 import { ChatTypeEnum } from "../enums/chat-type.enum";
@@ -69,6 +73,7 @@ describe("WebSocketProvider", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    resetUnauthorizedSession();
     MockWebSocket.instances = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     global.WebSocket = MockWebSocket as any;
@@ -85,6 +90,7 @@ describe("WebSocketProvider", () => {
 
   afterEach(() => {
     cleanup();
+    resetUnauthorizedSession();
     global.WebSocket = originalWebSocket;
     global.fetch = originalFetch;
   });
@@ -218,6 +224,70 @@ describe("WebSocketProvider", () => {
     });
 
     expect(getUnreadCountMock).not.toHaveBeenCalled();
+  });
+
+  it("stops reconnecting and triggers session expiration when /ws/ticket returns 401", async () => {
+    jest.useFakeTimers();
+    const sessionExpiredListener = jest.fn();
+    const unregister = registerSessionExpiredListener(sessionExpiredListener);
+
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValue({ ok: true });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
+
+    await waitFor(() => {
+      expect(sessionExpiredListener).toHaveBeenCalledTimes(1);
+    });
+
+    expect(result.current.status).toBe("disconnected");
+    expect(useLoggedUserStore.getState().user).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
+      method: "POST",
+      credentials: "include",
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+
+    // Only the initial /ws/ticket call and the single /api/logout call should have been made
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(MockWebSocket.instances).toHaveLength(0);
+
+    unregister();
+    jest.useRealTimers();
+  });
+
+  it("stops reconnecting without logging out when /ws/ticket returns 403", async () => {
+    jest.useFakeTimers();
+    const sessionExpiredListener = jest.fn();
+    const unregister = registerSessionExpiredListener(sessionExpiredListener);
+
+    const fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 403 });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useWebSocket(), { wrapper });
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(result.current.status).toBe("disconnected");
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sessionExpiredListener).not.toHaveBeenCalled();
+    expect(useLoggedUserStore.getState().user).toEqual(baseUser);
+    expect(MockWebSocket.instances).toHaveLength(0);
+
+    unregister();
+    jest.useRealTimers();
   });
 });
 

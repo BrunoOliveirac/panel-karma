@@ -3,6 +3,11 @@ jest.unmock("@/lib/hooks/use-auth");
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
+import {
+  handleUnauthorizedSession,
+  registerQueryClient,
+  resetUnauthorizedSession,
+} from "@/lib/client/session";
 import { UserTypeEnum } from "@/lib/enums/user-type.enum";
 import { clearMockLoggedUser } from "@/lib/mocks/logged-user.mock";
 import { useLoggedUserStore } from "@/lib/store/use-logged-user-store";
@@ -41,15 +46,25 @@ describe("useAuth", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    return createElement(QueryClientProvider, { client: queryClient }, children);
+    return createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      children,
+    );
   };
 
   beforeEach(() => {
     pathname = "/clients";
+    resetUnauthorizedSession();
+    fetchMock.mockClear();
     fetchMock.mockResolvedValue({ ok: true });
     global.fetch = fetchMock as unknown as typeof fetch;
     getProfileMock.mockResolvedValue(user);
     clearMockLoggedUser();
+  });
+
+  afterEach(() => {
+    resetUnauthorizedSession();
   });
 
   it("loads the profile into the store", async () => {
@@ -84,7 +99,9 @@ describe("useAuth", () => {
 
   it("clears the session and goes to login when the profile request fails", async () => {
     getProfileMock.mockRejectedValue(new Error("unauthorized"));
-    const consoleSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const consoleSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
 
     renderHook(() => useAuth(), { wrapper });
 
@@ -100,11 +117,32 @@ describe("useAuth", () => {
     consoleSpy.mockRestore();
   });
 
-  it("acknowledges an expired session by going to login", async () => {
-    const { result } = renderHook(() => useAuth(), { wrapper });
+  it("opens sessionExpired state when an active session receives a 401 and redirects on acknowledge", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const clearSpy = jest.spyOn(queryClient, "clear");
+    const unregister = registerQueryClient(queryClient);
+
+    const customWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+
+    const { result } = renderHook(() => useAuth(), { wrapper: customWrapper });
 
     await waitFor(() => {
       expect(result.current.isSuccess).toBe(true);
+    });
+
+    await act(async () => {
+      await handleUnauthorizedSession();
+    });
+
+    expect(result.current.sessionExpired).toBe(true);
+    expect(useLoggedUserStore.getState().user).toBeNull();
+    expect(clearSpy).toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
+      method: "POST",
+      credentials: "include",
     });
 
     act(() => {
@@ -112,5 +150,6 @@ describe("useAuth", () => {
     });
 
     expect(replaceMock).toHaveBeenCalledWith("/login");
+    unregister();
   });
 });

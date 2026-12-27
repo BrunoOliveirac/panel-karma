@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { handleUnauthorizedSession } from "../client/session";
 import { UserTypeEnum } from "../enums/user-type.enum";
 import { chatService } from "../services/chat.service";
 import { useChatStore } from "../store/use-chat-store";
@@ -176,7 +177,6 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
   // Manage single global WebSocket connection with exponential backoff
   useEffect(() => {
     if (!user) {
-      setStatus("disconnected");
       return;
     }
 
@@ -218,6 +218,21 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
           method: "POST",
           signal: abortController.signal,
         });
+
+        if (response.status === 401) {
+          isCancelled = true;
+          clearTimers();
+          setStatus("disconnected");
+          void handleUnauthorizedSession();
+          return;
+        }
+
+        if (response.status === 403) {
+          isCancelled = true;
+          clearTimers();
+          setStatus("disconnected");
+          return;
+        }
 
         if (!response.ok) {
           scheduleReconnect();
@@ -290,7 +305,9 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
           ws.close();
         };
       } catch {
-        scheduleReconnect();
+        if (!isCancelled) {
+          scheduleReconnect();
+        }
       }
     };
 
@@ -305,9 +322,11 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user]);
 
+  const effectiveStatus: WsConnectionStatus = user ? status : "disconnected";
+
   const value = useMemo<WebSocketContextValue>(
-    () => ({ status, send, subscribe }),
-    [status, send, subscribe],
+    () => ({ status: effectiveStatus, send, subscribe }),
+    [effectiveStatus, send, subscribe],
   );
 
   return (

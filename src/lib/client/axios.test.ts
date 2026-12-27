@@ -1,18 +1,23 @@
+import { QueryClient } from "@tanstack/react-query";
 import * as sanitize from "@/lib/utils/sanitize-html";
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { api } from "./axios";
+import { registerQueryClient, resetUnauthorizedSession } from "./session";
 
 describe("api interceptors", () => {
   const originalAdapter = api.defaults.adapter;
   const fetchMock = jest.fn();
 
   beforeEach(() => {
+    fetchMock.mockClear();
+    resetUnauthorizedSession();
     fetchMock.mockResolvedValue({ ok: true });
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
+    resetUnauthorizedSession();
   });
 
   const parseBody = (data: unknown) =>
@@ -79,7 +84,34 @@ describe("api interceptors", () => {
     expect(captured).toEqual({ query: "karma" });
   });
 
-  it("logs out on a 401 that is not login or register", async () => {
+  it("logs out and clears the registered QueryClient on a 401 that is not login or register", async () => {
+    const consoleSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const queryClient = new QueryClient();
+    const clearSpy = jest.spyOn(queryClient, "clear");
+    const unregister = registerQueryClient(queryClient);
+
+    api.defaults.adapter = async (config) => {
+      return Promise.reject({
+        response: { status: 401 },
+        config: { ...config, url: "/clients/list/01" },
+        isAxiosError: true,
+      });
+    };
+
+    await expect(api.get("/clients/list/01")).rejects.toBeDefined();
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
+      method: "POST",
+      credentials: "include",
+    });
+
+    unregister();
+    consoleSpy.mockRestore();
+  });
+
+  it("deduplicates concurrent 401 logouts", async () => {
     const consoleSpy = jest
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
@@ -92,11 +124,12 @@ describe("api interceptors", () => {
       });
     };
 
-    await expect(api.get("/clients/list/01")).rejects.toBeDefined();
-    expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
-      method: "POST",
-      credentials: "include",
-    });
+    await Promise.allSettled([
+      api.get("/clients/list/01"),
+      api.get("/clients/list/02"),
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     consoleSpy.mockRestore();
   });
 

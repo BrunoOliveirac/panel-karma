@@ -8,6 +8,10 @@ import {
 import Cookies from "js-cookie";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import {
+  registerSessionExpiredListener,
+  resetUnauthorizedSession,
+} from "../client/session";
 import { UserRouteMap } from "../enums/user-type.enum";
 import { SidebarItemMock } from "../mocks/sidebar-item.mock";
 import { ProfileService } from "../services/profile.service";
@@ -41,7 +45,7 @@ export function useAuth() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
-  const [sessionExpired] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const query: UseQueryResult<FetchAuth, Error> = useQuery({
     retry: false,
@@ -80,7 +84,17 @@ export function useAuth() {
     })();
   }, [query.isError, queryClient, router, sessionExpired]);
 
+  // Register SessionExpiredDialog listener only while an active session is loaded.
+  // Initial /profile failures before user hydration still redirect directly to /login.
+  useEffect(() => {
+    if (!query.data?.user || sessionExpired) return;
+
+    resetUnauthorizedSession();
+    return registerSessionExpiredListener(() => setSessionExpired(true));
+  }, [query.data?.user, sessionExpired]);
+
   const acknowledgeSessionExpired = useCallback(() => {
+    resetUnauthorizedSession();
     queryClient.clear();
     router.replace("/login");
   }, [queryClient, router]);

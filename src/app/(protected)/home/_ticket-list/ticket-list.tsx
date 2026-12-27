@@ -50,7 +50,7 @@ export default function TicketList({
         className,
       )}
     >
-      <div className="overflow-y-auto max-md:max-h-[min(24rem,70dvh)] md:min-h-0 md:flex-1">
+      <div className="overflow-y-auto max-md:max-h-[min(24rem,70dvh)] md:min-h-0 md:flex-1 scrollbar-hidden">
         {isLoading ? (
           <div className="flex justify-center py-10">
             <Spinner />
@@ -73,7 +73,9 @@ export default function TicketList({
                       className="mt-1"
                       checked={selectedIds.has(ticket.id)}
                       data-slot={`select-ticket-${ticket.id}`}
-                      aria-label={sharedT("select_name", { name: ticket.title })}
+                      aria-label={sharedT("select_name", {
+                        name: ticket.title,
+                      })}
                       onCheckedChange={(checked) =>
                         onToggle(ticket.id, checked === true)
                       }
