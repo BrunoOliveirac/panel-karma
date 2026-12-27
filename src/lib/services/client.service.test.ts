@@ -1,4 +1,3 @@
-import { mockLoggedUser } from "@/lib/mocks/logged-user.mock";
 import { apiMock } from "@/lib/mocks/api.mock";
 import { ClientService } from "./client.service";
 
@@ -13,9 +12,7 @@ describe("ClientService", () => {
     apiMock.get.mockResolvedValue({ data: [{ id: "01" }] });
 
     await expect(service.getAllClients()).resolves.toEqual([{ id: "01" }]);
-    expect(apiMock.get).toHaveBeenCalledWith(
-      `/clients/list/${mockLoggedUser.id}`,
-    );
+    expect(apiMock.get).toHaveBeenCalledWith("/clients/list");
   });
 
   it("checks whether an email is available", async () => {
@@ -24,12 +21,12 @@ describe("ClientService", () => {
     await expect(service.checkEmail("client@email.com")).resolves.toBe(true);
     expect(apiMock.post).toHaveBeenCalledWith("/clients/check-email", {
       email: "client@email.com",
-      userId: mockLoggedUser.id,
     });
   });
 
-  it("upserts a client with the logged user id", async () => {
+  it("upserts a client", async () => {
     apiMock.post.mockResolvedValue({ data: "01" });
+
     const payload = {
       name: "Client",
       email: "client@email.com",
@@ -38,10 +35,7 @@ describe("ClientService", () => {
     };
 
     await expect(service.upsertClient(payload)).resolves.toBe("01");
-    expect(apiMock.post).toHaveBeenCalledWith("/clients/upsert", {
-      ...payload,
-      userId: mockLoggedUser.id,
-    });
+    expect(apiMock.post).toHaveBeenCalledWith("/clients/upsert", payload);
   });
 
   it("toggles a client favorite", async () => {

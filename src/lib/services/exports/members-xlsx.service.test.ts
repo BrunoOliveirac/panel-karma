@@ -55,9 +55,7 @@ describe("MembersXlsxService", () => {
 
     await service.exportAll({ locale, t });
 
-    expect(apiMock.get).toHaveBeenCalledWith(
-      `/members/list-all/${mockLoggedUser.id}`,
-    );
+    expect(apiMock.get).toHaveBeenCalledWith("/members/list-all");
     expect(exportToExcel).toHaveBeenCalledWith(
       members.map((item) => expectedRow(item, locale)),
       "members",
@@ -84,10 +82,9 @@ describe("MembersXlsxService", () => {
 
     await service.exportSelected({ locale, t, dataIds: ["02", "01"] });
 
-    expect(apiMock.post).toHaveBeenCalledWith(
-      `/members/list-by-ids/${mockLoggedUser.id}`,
-      { ids: ["02", "01"] },
-    );
+    expect(apiMock.post).toHaveBeenCalledWith("/members/list-by-ids", {
+      ids: ["02", "01"],
+    });
     expect(exportToExcel).toHaveBeenCalledWith(
       [expectedRow(alpha, locale), expectedRow(zeta, locale)],
       "members",

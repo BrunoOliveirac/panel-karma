@@ -1,13 +1,11 @@
 import { api } from "../client/axios";
-import { getLoggedUser } from "../helpers/get-logged-user";
 import { Member } from "../models/member";
 import { Pagination } from "../interfaces/pagination";
 
-/** Payload for creating a new member, including the owning user and initial projects. */
+/** Payload for creating a new member, including initial projects. */
 interface CreateMemberParams {
   name: string;
   email: string;
-  userId: string;
   password: string;
   projectIds: string[];
 }
@@ -18,16 +16,7 @@ type EmailStatus = "available" | "to-link" | "in-use" | "already-linked";
 /** Service layer for member CRUD, linking, and project assignment operations. */
 export class MemberService {
   /**
-   * Get all member users.
-   * @returns An array of members.
-   */
-  public getAllMembers = async (): Promise<Member[]> => {
-    const members = (await api.get<Member[]>("/members/list")).data;
-    return members;
-  };
-
-  /**
-   * Get members linked to the current user with optional search and pagination.
+   * Get members linked to the authenticated user with optional search and pagination.
    * @param query Search term applied to member name or email.
    * @param page Page number (1-based).
    * @returns A paginated list of linked members.
@@ -36,10 +25,8 @@ export class MemberService {
     query: string,
     page: number,
   ): Promise<Pagination<Member>> => {
-    const user = getLoggedUser();
-
     const members = (
-      await api.get<Pagination<Member>>(`/members/list/${user.id}`, {
+      await api.get<Pagination<Member>>("/members/list", {
         params: { query, page },
       })
     ).data;
@@ -48,21 +35,18 @@ export class MemberService {
   };
 
   /**
-   * Create a member user and link it to the current user.
-   * @param createMemberParams Member data excluding the owning user id.
+   * Create a member user and link it to the authenticated user.
+   * @param createMemberParams Member data.
    * @returns The id of the created member.
    */
   public createMember = async (
-    createMemberParams: Omit<CreateMemberParams, "userId">,
+    createMemberParams: CreateMemberParams,
   ): Promise<string> => {
-    const user = getLoggedUser();
+    const response = await api.post<string>(
+      "/members/create",
+      createMemberParams,
+    );
 
-    const createMember: CreateMemberParams = {
-      ...createMemberParams,
-      userId: user.id,
-    };
-
-    const response = await api.post<string>("/members/create", createMember);
     return response.data;
   };
 
@@ -72,13 +56,10 @@ export class MemberService {
    * @returns Whether the email is available, can be linked, is already in use, or already linked.
    */
   public checkEmail = async (email: string): Promise<EmailStatus> => {
-    const user = getLoggedUser();
-
     const response = await api.post<{ status: EmailStatus }>(
       "/members/check-email",
       {
         email,
-        userId: user.id,
       },
     );
 
@@ -98,7 +79,7 @@ export class MemberService {
   };
 
   /**
-   * Get the project IDs linked to a member for the current user.
+   * Get the project IDs linked to a member for the authenticated user.
    * @param memberId The ID of the member user.
    */
   public getLinkedProjectIds = async (memberId: string): Promise<string[]> => {
@@ -124,22 +105,20 @@ export class MemberService {
   };
 
   /**
-   * Link an existing member account to the current user.
+   * Link an existing member account to the authenticated user.
    * @param email The email of the member user to link.
    */
   public linkMember = async (email: string): Promise<void> => {
-    const user = getLoggedUser();
-    await api.post(`/members/link`, { email, userId: user.id });
+    await api.post("/members/link", { email });
   };
 
   /**
-   * Unlink a member from the current user without deleting the member account.
+   * Unlink a member from the authenticated user without deleting the member account.
    * @param memberId The ID of the member user to unlink.
    */
   public unlinkMember = async (memberId: string): Promise<void> => {
-    const user = getLoggedUser();
-    await api.delete(`/members/unlink`, {
-      data: { memberId, userId: user.id },
+    await api.delete("/members/unlink", {
+      data: { memberId },
     });
   };
 }

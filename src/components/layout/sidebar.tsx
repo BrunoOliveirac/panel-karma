@@ -13,6 +13,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import NotificationBadge from "../global/notification-badge/notification-badge";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import StartSupportModal from "./start-support-modal";
@@ -76,14 +77,13 @@ export default function Sidebar() {
                 >
                   <sidebarItem.icon size={20} />
 
-                  {sidebarItem.name === "chat" && unreadChatsCount > 0 ? (
-                    <span
+                  {sidebarItem.name === "chat" && (
+                    <NotificationBadge
+                      count={unreadChatsCount}
                       data-slot="chat-unread-badge"
-                      className="pointer-events-none absolute -top-1.5 -right-2 bg-primary min-w-4.5 h-4.5 px-1 text-white rounded-full flex items-center justify-center text-[10px] font-semibold leading-none"
-                    >
-                      {unreadChatsCount > 99 ? "99+" : unreadChatsCount}
-                    </span>
-                  ) : null}
+                      className="pointer-events-none absolute -top-1.5 -right-2 text-white"
+                    />
+                  )}
                 </Link>
               </TooltipTrigger>
 

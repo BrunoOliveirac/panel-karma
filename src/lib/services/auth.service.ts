@@ -1,4 +1,4 @@
-import { api } from "../client/axios";
+import axios from "axios";
 
 interface LoginParams {
   email: string;
@@ -10,31 +10,21 @@ interface RegisterParams extends LoginParams {
 }
 
 export class AuthService {
+  /**
+   * Authenticates via the Next.js BFF (`/api/login`), which stores the
+   * access and refresh tokens in HttpOnly cookies without exposing them to JS.
+   */
   public login = async (loginParams: LoginParams): Promise<void> => {
-    const authResponse = (await api.post<string>("/auth/login", loginParams))
-      .data;
-
-    await this.saveData(authResponse);
+    await axios.post("/api/login", loginParams, { withCredentials: true });
   };
 
+  /**
+   * Registers a new account via the Next.js BFF (`/api/register`), which
+   * stores the access and refresh tokens in HttpOnly cookies.
+   */
   public register = async (registerParams: RegisterParams): Promise<void> => {
-    const authResponse = (
-      await api.post<string>("/auth/register", registerParams)
-    ).data;
-
-    await this.saveData(authResponse);
-  };
-
-  /** Persist a JWT in the httpOnly session cookie (same path used by login/register). */
-  public persistToken = async (token: string): Promise<void> => {
-    await this.saveData(token);
-  };
-
-  private saveData = async (token: string) => {
-    return fetch("/api/login", {
-      method: "POST",
-      credentials: "include",
-      body: token,
+    await axios.post("/api/register", registerParams, {
+      withCredentials: true,
     });
   };
 }

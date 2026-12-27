@@ -1,5 +1,4 @@
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import { Sector } from "@/lib/models/sector";
 import { exportToExcel } from "./base-xlsx.service";
 import {
@@ -14,9 +13,8 @@ export class SectorsXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const user = getLoggedUser();
-    const sectors = (await api.get<Sector[]>(`/sectors/list/${user.id}`)).data;
-    this.export({ locale, t, data: sectors });
+    const sectors = (await api.get<Sector[]>("/sectors/list")).data;
+    await this.export({ locale, t, data: sectors });
   }
 
   /**
@@ -24,7 +22,7 @@ export class SectorsXlsxService {
    * @param exportParams - locale, translation function and sectors
    */
   public exportCurrentPage(exportParams: ExportCurrentPageParams<Sector>) {
-    this.export(exportParams);
+    return this.export(exportParams);
   }
 
   /**
@@ -40,7 +38,7 @@ export class SectorsXlsxService {
       await api.post<Sector[]>("/sectors/list-by-ids", { ids: dataIds })
     ).data;
 
-    this.export({ locale, t, data: sectors.sort((a, b) => a.name.localeCompare(b.name)) });
+    await this.export({ locale, t, data: sectors.sort((a, b) => a.name.localeCompare(b.name)) });
   }
 
   /**
@@ -49,11 +47,11 @@ export class SectorsXlsxService {
    * @param param.locale - The locale to use for the date formatting
    * @param param.t - The translation function to use for the column names
    */
-  private export({
+  private async export({
     t,
     locale,
     data: sectors,
-  }: ExportCurrentPageParams<Sector>) {
+  }: ExportCurrentPageParams<Sector>): Promise<void> {
     const data = sectors.map((sector) => ({
       [t("name")]: sector.name,
       [t("status")]: t(`${sector.active ? "active" : "inactive"}`),
@@ -63,6 +61,6 @@ export class SectorsXlsxService {
       }).format(new Date(sector.createdAt)),
     }));
 
-    exportToExcel(data, "sectors");
+    await exportToExcel(data, "sectors");
   }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import NotificationBadge from "@/components/global/notification-badge/notification-badge";
 import UserAvatar from "@/components/global/user-avatar/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,8 @@ interface ChatSidebarProps {
   onSearchChange: (value: string) => void;
   canStartDirectChat: boolean;
   onOpenNewChat: () => void;
+  activeUnreadCount?: number;
+  historyUnreadCount?: number;
 }
 
 function formatTicketCode(code?: number | null): string {
@@ -51,6 +54,8 @@ export default function ChatSidebar({
   onSearchChange,
   canStartDirectChat,
   onOpenNewChat,
+  activeUnreadCount = 0,
+  historyUnreadCount = 0,
 }: ChatSidebarProps) {
   const t = useTranslations("chat");
   const format = useFormatter();
@@ -87,8 +92,13 @@ export default function ChatSidebar({
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <MessagesSquare className="size-3.5" />
-            <span>{t("active_tab")}</span>
+            <MessagesSquare className="size-3.5 shrink-0" />
+            <span className="truncate">{t("active_tab")}</span>
+
+            <NotificationBadge
+              count={activeUnreadCount}
+              data-slot="chat-tab-active-unread"
+            />
           </button>
 
           <button
@@ -102,8 +112,13 @@ export default function ChatSidebar({
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <History className="size-3.5" />
-            <span>{t("history_tab")}</span>
+            <History className="size-3.5 shrink-0" />
+            <span className="truncate">{t("history_tab")}</span>
+
+            <NotificationBadge
+              count={historyUnreadCount}
+              data-slot="chat-tab-history-unread"
+            />
           </button>
         </div>
 
@@ -192,14 +207,10 @@ export default function ChatSidebar({
                           : chat.lastMessagePreview || t("no_messages_yet")}
                     </p>
 
-                    {chat.unreadCount > 0 && (
-                      <span
-                        data-slot={`chat-item-unread-${chat.id}`}
-                        className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-foreground"
-                      >
-                        {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
-                      </span>
-                    )}
+                    <NotificationBadge
+                      count={chat.unreadCount}
+                      data-slot={`chat-item-unread-${chat.id}`}
+                    />
                   </div>
                 </div>
               </button>

@@ -1,5 +1,4 @@
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import {
   ExportCurrentPageParams,
   ExportSelectedParams,
@@ -14,11 +13,8 @@ export class MembersXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const user = getLoggedUser();
-    const members = (await api.get<Member[]>(`/members/list-all/${user.id}`))
-      .data;
-
-    this.export({ locale, t, data: members });
+    const members = (await api.get<Member[]>("/members/list-all")).data;
+    await this.export({ locale, t, data: members });
   }
 
   /**
@@ -26,7 +22,7 @@ export class MembersXlsxService {
    * @param exportParams - locale, translation function and members
    */
   public exportCurrentPage(exportParams: ExportCurrentPageParams<Member>) {
-    this.export(exportParams);
+    return this.export(exportParams);
   }
 
   /**
@@ -38,14 +34,13 @@ export class MembersXlsxService {
     locale,
     dataIds,
   }: ExportSelectedParams): Promise<void> {
-    const user = getLoggedUser();
     const members = (
-      await api.post<Member[]>(`/members/list-by-ids/${user.id}`, {
+      await api.post<Member[]>("/members/list-by-ids", {
         ids: dataIds,
       })
     ).data;
 
-    this.export({
+    await this.export({
       locale,
       t,
       data: members.sort((a, b) => a.name.localeCompare(b.name)),
@@ -58,11 +53,11 @@ export class MembersXlsxService {
    * @param param.locale - Locale used to format dates
    * @param param.t - Translation function used for the column names
    */
-  private export({
+  private async export({
     t,
     locale,
     data: members,
-  }: ExportCurrentPageParams<Member>) {
+  }: ExportCurrentPageParams<Member>): Promise<void> {
     const data = members.map((member) => ({
       [t("name")]: member.name,
       [t("email")]: member.email,
@@ -72,6 +67,6 @@ export class MembersXlsxService {
       }).format(new Date(member.createdAt)),
     }));
 
-    exportToExcel(data, "members");
+    await exportToExcel(data, "members");
   }
 }

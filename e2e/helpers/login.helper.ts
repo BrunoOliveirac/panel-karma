@@ -17,8 +17,8 @@ function isProfileResponse(response: Response) {
 }
 
 /**
- * After login/register the app only stores the httpOnly token cookie,
- * then loads `/profile` on the protected layout and redirects by user type.
+ * After login/register the BFF stores HttpOnly `access_token` and `refresh_token`
+ * cookies, then loads `/profile` on the protected layout and redirects by user type.
  * Start listening before the submit click to avoid missing a fast response.
  */
 export async function waitForAuthBootstrap(

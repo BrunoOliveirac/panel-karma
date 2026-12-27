@@ -41,6 +41,100 @@ function upsertChatSummary(
   });
 }
 
+type UnreadChatIdsByTab = Record<ChatSidebarTab, Set<string>>;
+
+/**
+ * Extracts the set of chat IDs that currently have unread messages.
+ * @param list Chat summaries returned by the API.
+ */
+function extractUnreadChatIds(list: ChatSummary[]): Set<string> {
+  return new Set(
+    list.filter((item) => item.unreadCount > 0).map((item) => item.id),
+  );
+}
+
+/**
+ * Resolves which sidebar tab a chat summary belongs to.
+ * @param chat Chat summary containing type and status.
+ */
+function resolveChatTab(
+  chat: Pick<ChatSummary, "type" | "status">,
+): ChatSidebarTab | null {
+  if (chat.status === ChatStatusEnum.OPEN) return "active";
+
+  if (
+    chat.type === ChatTypeEnum.TICKET &&
+    chat.status === ChatStatusEnum.CLOSED
+  ) {
+    return "history";
+  }
+
+  return null;
+}
+
+/**
+ * Removes a chat ID from both tab unread sets if present.
+ * @param prev Current unread chat IDs grouped by tab.
+ * @param chatId Identifier of the chat marked as read.
+ */
+function removeUnreadChatId(
+  prev: UnreadChatIdsByTab,
+  chatId: string,
+): UnreadChatIdsByTab {
+  if (!prev.active.has(chatId) && !prev.history.has(chatId)) return prev;
+
+  const active = new Set(prev.active);
+  const history = new Set(prev.history);
+  active.delete(chatId);
+  history.delete(chatId);
+
+  return { active, history };
+}
+
+/**
+ * Synchronizes a single chat's unread presence across the active and history tabs.
+ * @param prev Current unread chat IDs grouped by tab.
+ * @param chat Updated chat summary.
+ */
+function syncChatUnreadState(
+  prev: UnreadChatIdsByTab,
+  chat: Pick<ChatSummary, "id" | "type" | "status" | "unreadCount">,
+): UnreadChatIdsByTab {
+  const cleaned = removeUnreadChatId(prev, chat.id);
+
+  if (chat.unreadCount <= 0) return cleaned;
+
+  const targetTab = resolveChatTab(chat);
+  if (!targetTab) return cleaned;
+
+  const nextTabSet = new Set(cleaned[targetTab]);
+  nextTabSet.add(chat.id);
+
+  return {
+    ...cleaned,
+    [targetTab]: nextTabSet,
+  };
+}
+
+/**
+ * Moves an unread chat ID from the active tab to the history tab when closed.
+ * @param prev Current unread chat IDs grouped by tab.
+ * @param chatId Identifier of the closed chat.
+ */
+function moveUnreadChatToHistory(
+  prev: UnreadChatIdsByTab,
+  chatId: string,
+): UnreadChatIdsByTab {
+  if (!prev.active.has(chatId)) return prev;
+
+  const active = new Set(prev.active);
+  const history = new Set(prev.history);
+  active.delete(chatId);
+  history.add(chatId);
+
+  return { active, history };
+}
+
 export default function Chat() {
   const t = useTranslations("chat");
   const sharedT = useTranslations("shared");
@@ -63,6 +157,11 @@ export default function Chat() {
   const [debouncedQuery] = useDebounce(searchQuery, 250);
 
   const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [unreadChatIdsByTab, setUnreadChatIdsByTab] =
+    useState<UnreadChatIdsByTab>(() => ({
+      active: new Set(),
+      history: new Set(),
+    }));
   const [loadingChats, setLoadingChats] = useState(true);
   const [selectedChat, setSelectedChat] = useState<ChatSummary | null>(null);
 
@@ -106,6 +205,7 @@ export default function Chat() {
       setSelectedChat((prev) =>
         prev && prev.id === chatId ? { ...prev, unreadCount: 0 } : prev,
       );
+      setUnreadChatIdsByTab((prev) => removeUnreadChatId(prev, chatId));
 
       if (!send("chat.read", { chatId })) {
         try {
@@ -132,6 +232,13 @@ export default function Chat() {
           query,
         });
         setChats(list);
+
+        if (!query.trim()) {
+          setUnreadChatIdsByTab((prev) => ({
+            ...prev,
+            [targetTab]: extractUnreadChatIds(list),
+          }));
+        }
       } catch {
         toast.error(t("error_loading_chats"));
       } finally {
@@ -144,6 +251,32 @@ export default function Chat() {
   useEffect(() => {
     loadChats(tab, debouncedQuery);
   }, [tab, debouncedQuery, loadChats]);
+
+  // Seed history tab unread count on mount so users can see unread closed chats
+  useEffect(() => {
+    let cancelled = false;
+
+    chatService
+      .listChats({
+        status: ChatStatusEnum.CLOSED,
+        type: ChatTypeEnum.TICKET,
+      })
+      .then((list) => {
+        if (cancelled) return;
+
+        setUnreadChatIdsByTab((prev) => ({
+          ...prev,
+          history: extractUnreadChatIds(list),
+        }));
+      })
+      .catch(() => {
+        // Ignore transient errors; switching to the history tab will sync it
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const openChat = useCallback(
     async (chat: ChatSummary) => {
@@ -210,6 +343,8 @@ export default function Chat() {
   // Subscribe to live WebSocket events
   useEffect(() => {
     const unsubCreated = subscribe("chat.created", (event) => {
+      setUnreadChatIdsByTab((prev) => syncChatUnreadState(prev, event.chat));
+
       if (tabRef.current === "active") {
         setChats((prev) => upsertChatSummary(prev, event.chat));
       }
@@ -228,6 +363,10 @@ export default function Chat() {
       const summaryForList: ChatSummary = isCurrentChat
         ? { ...event.chat, unreadCount: 0 }
         : event.chat;
+
+      setUnreadChatIdsByTab((prev) =>
+        syncChatUnreadState(prev, summaryForList),
+      );
 
       if (tabRef.current === "active") {
         setChats((prev) => upsertChatSummary(prev, summaryForList));
@@ -251,6 +390,7 @@ export default function Chat() {
           ? { ...prev, unreadCount: 0, lastReadAt: event.lastReadAt }
           : prev,
       );
+      setUnreadChatIdsByTab((prev) => removeUnreadChatId(prev, event.chatId));
     });
 
     const unsubClosed = subscribe("chat.closed", (event) => {
@@ -272,6 +412,10 @@ export default function Chat() {
           return [...prev, event.systemMessage];
         });
       }
+
+      setUnreadChatIdsByTab((prev) =>
+        moveUnreadChatToHistory(prev, event.chatId),
+      );
 
       if (tabRef.current === "active") {
         setChats((prev) => prev.filter((item) => item.id !== event.chatId));
@@ -414,6 +558,8 @@ export default function Chat() {
             onSearchChange={setSearchQuery}
             canStartDirectChat={canStartDirectChat}
             onOpenNewChat={handleOpenNewChat}
+            activeUnreadCount={unreadChatIdsByTab.active.size}
+            historyUnreadCount={unreadChatIdsByTab.history.size}
           />
         </div>
 

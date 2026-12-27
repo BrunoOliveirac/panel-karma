@@ -1,5 +1,4 @@
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import {
   ExportCurrentPageParams,
   ExportSelectedParams,
@@ -20,10 +19,8 @@ export class ClientsXlsxService {
     t,
     data,
   }: IExportParams & { data?: Client[] }): Promise<void> {
-    const clients =
-      data ??
-      (await api.get<Client[]>(`/clients/list/${getLoggedUser().id}`)).data;
-    this.export({ locale, t, data: clients });
+    const clients = data ?? (await api.get<Client[]>("/clients/list")).data;
+    await this.export({ locale, t, data: clients });
   }
 
   /**
@@ -31,7 +28,7 @@ export class ClientsXlsxService {
    * @param exportParams - locale, translation function and clients
    */
   public exportCurrentPage(exportParams: ExportCurrentPageParams<Client>) {
-    this.export(exportParams);
+    return this.export(exportParams);
   }
 
   /**
@@ -47,7 +44,7 @@ export class ClientsXlsxService {
       await api.post<Client[]>("/clients/list-by-ids", { ids: dataIds })
     ).data;
 
-    this.export({
+    await this.export({
       locale,
       t,
       data: clients.sort((a, b) => a.name.localeCompare(b.name)),
@@ -60,11 +57,11 @@ export class ClientsXlsxService {
    * @param param.locale - Locale used to format dates
    * @param param.t - Translation function used for the column names
    */
-  private export({
+  private async export({
     t,
     locale,
     data: clients,
-  }: ExportCurrentPageParams<Client>) {
+  }: ExportCurrentPageParams<Client>): Promise<void> {
     const data = clients.map((client) => ({
       [t("name")]: client.name,
       [t("email")]: client.email,
@@ -79,6 +76,6 @@ export class ClientsXlsxService {
       }).format(new Date(client.createdAt)),
     }));
 
-    exportToExcel(data, "clients");
+    await exportToExcel(data, "clients");
   }
 }

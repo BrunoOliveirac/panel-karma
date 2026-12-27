@@ -1,6 +1,5 @@
 import { api } from "../client/axios";
 import { LoggedUser } from "../types/logged-user";
-import { AuthService } from "./auth.service";
 
 export interface UpdateProfileParams {
   name: string;
@@ -9,13 +8,7 @@ export interface UpdateProfileParams {
   avatar?: string | null;
 }
 
-interface UpdateProfileResponse extends LoggedUser {
-  token?: string | null;
-}
-
 export class ProfileService {
-  private readonly authService = new AuthService();
-
   /**
    * Get the logged-in user details.
    * @returns The logged-in user.
@@ -25,20 +18,18 @@ export class ProfileService {
   };
 
   /**
-   * Update the logged-in user's own profile (name, email, avatar, optional password).
-   * When the API returns a fresh token (e-mail/password change), the session cookie is replaced.
+   * Update the logged-in user's own profile (name, email, avatar, optional password)
+   * through the BFF `/api/profile` route so rotated session cookies are updated
+   * server-side without exposing tokens to browser JavaScript.
+   *
    * @param params Profile fields to persist.
    * @returns The updated logged-in user.
    */
   public updateProfile = async (
     params: UpdateProfileParams,
   ): Promise<LoggedUser> => {
-    const { token, ...user } = (
-      await api.put<UpdateProfileResponse>("/profile", params)
+    return (
+      await api.put<LoggedUser>("/profile", params, { baseURL: "/api" })
     ).data;
-
-    if (token) await this.authService.persistToken(token);
-
-    return user;
   };
 }

@@ -1,7 +1,6 @@
 import { Project } from "@/lib/models/project";
 import { exportToExcel } from "./base-xlsx.service";
 import { api } from "@/lib/client/axios";
-import { getLoggedUser } from "@/lib/helpers/get-logged-user";
 import {
   ExportCurrentPageParams,
   ExportSelectedParams,
@@ -14,12 +13,8 @@ export class ProjectsXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const user = getLoggedUser();
-
-    const projects = (await api.get<Project[]>(`/projects/list/${user.id}`))
-      .data;
-
-    this.export({ locale, t, data: projects });
+    const projects = (await api.get<Project[]>("/projects/list")).data;
+    await this.export({ locale, t, data: projects });
   }
 
   /**
@@ -27,7 +22,7 @@ export class ProjectsXlsxService {
    * @param exportParams - locale, translation function and projects
    */
   public exportCurrentPage(exportParams: ExportCurrentPageParams<Project>) {
-    this.export(exportParams);
+    return this.export(exportParams);
   }
 
   /**
@@ -43,7 +38,7 @@ export class ProjectsXlsxService {
       await api.post<Project[]>("/projects/list-by-ids", { ids: dataIds })
     ).data;
 
-    this.export({ locale, t, data: projects.sort((a, b) => a.name.localeCompare(b.name)) });
+    await this.export({ locale, t, data: projects.sort((a, b) => a.name.localeCompare(b.name)) });
   }
 
   /**
@@ -52,11 +47,11 @@ export class ProjectsXlsxService {
    * @param param.locale - The locale to use for the date formatting
    * @param param.t - The translation function to use for the column names
    */
-  private export({
+  private async export({
     t,
     locale,
     data: projects,
-  }: ExportCurrentPageParams<Project>) {
+  }: ExportCurrentPageParams<Project>): Promise<void> {
     const data = projects.map((project) => ({
       [t("name")]: project.name,
       [t("client")]: project.client.name,
@@ -67,6 +62,6 @@ export class ProjectsXlsxService {
       }).format(new Date(project.createdAt)),
     }));
 
-    exportToExcel(data, "projects");
+    await exportToExcel(data, "projects");
   }
 }

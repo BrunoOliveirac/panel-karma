@@ -1,4 +1,3 @@
-import { mockLoggedUser } from "@/lib/mocks/logged-user.mock";
 import { apiMock } from "@/lib/mocks/api.mock";
 import { NotificationService } from "./notification.service";
 
@@ -15,9 +14,7 @@ describe("NotificationService", () => {
     });
 
     await service.getLatestNotifications();
-    expect(apiMock.get).toHaveBeenCalledWith(
-      `/notifications/latest/${mockLoggedUser.id}`,
-    );
+    expect(apiMock.get).toHaveBeenCalledWith("/notifications/latest");
   });
 
   it("loads a paginated notification list", async () => {
@@ -31,10 +28,9 @@ describe("NotificationService", () => {
       status: "unread",
     });
 
-    expect(apiMock.get).toHaveBeenCalledWith(
-      `/notifications/list/${mockLoggedUser.id}`,
-      { params: { page: 2, query: "project", status: "unread" } },
-    );
+    expect(apiMock.get).toHaveBeenCalledWith("/notifications/list", {
+      params: { page: 2, query: "project", status: "unread" },
+    });
   });
 
   it("marks one notification, all notifications, and deletes one", async () => {
@@ -48,9 +44,11 @@ describe("NotificationService", () => {
     expect(apiMock.patch).toHaveBeenCalledWith(
       "/notifications/mark-as-read/n1",
     );
+
     expect(apiMock.patch).toHaveBeenCalledWith(
-      `/notifications/mark-all-as-read/${mockLoggedUser.id}`,
+      "/notifications/mark-all-as-read",
     );
+
     expect(apiMock.delete).toHaveBeenCalledWith("/notifications/n1");
   });
 });

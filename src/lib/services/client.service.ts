@@ -1,5 +1,4 @@
 import { api } from "../client/axios";
-import { getLoggedUser } from "../helpers/get-logged-user";
 import { Client } from "../models/client";
 
 interface UpsertClientParams {
@@ -9,32 +8,27 @@ interface UpsertClientParams {
   phone: string;
   notes?: string;
   budget: number;
-  userId?: string;
   sectorId?: string;
 }
 
 export class ClientService {
   /**
-   * Get all clients for the current user.
+   * Get all clients for the authenticated user.
    * @returns An array of clients.
    */
   public getAllClients = async (): Promise<Client[]> => {
-    const user = getLoggedUser();
-    const clients = (await api.get<Client[]>(`/clients/list/${user.id}`)).data;
+    const clients = (await api.get<Client[]>("/clients/list")).data;
     return clients;
   };
 
   /**
-   * Check if the email is already in use.
+   * Check if the email is already in use for the authenticated user.
    * @param email The email to check.
    * @returns True if the email is valid, false otherwise.
    */
   public checkEmail = async (email: string): Promise<boolean> => {
-    const user = getLoggedUser();
-
-    const response = await api.post<boolean>(`/clients/check-email`, {
+    const response = await api.post<boolean>("/clients/check-email", {
       email,
-      userId: user.id,
     });
 
     return response.data;
@@ -46,9 +40,7 @@ export class ClientService {
    * @returns The id of the created or updated client.
    */
   public upsertClient = async (client: UpsertClientParams): Promise<string> => {
-    const user = getLoggedUser();
-    client.userId = user.id;
-    const response = await api.post<string>(`/clients/upsert`, client);
+    const response = await api.post<string>("/clients/upsert", client);
     return response.data;
   };
 

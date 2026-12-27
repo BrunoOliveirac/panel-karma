@@ -1,30 +1,22 @@
-import { getLoggedUser } from "../helpers/get-logged-user";
 import { Project } from "../models/project";
 import { api } from "../client/axios";
 
 export class ProjectService {
   /**
-   * Get all projects for the current user.
+   * Get all projects for the authenticated user.
    * @returns An array of projects.
    */
   public getAllProjects = async (): Promise<Project[]> => {
-    const user = getLoggedUser();
-    const projects = (await api.get<Project[]>(`/projects/list/${user.id}`))
-      .data;
+    const projects = (await api.get<Project[]>("/projects/list")).data;
     return projects;
   };
 
   /**
-   * Get all active projects for the current user.
+   * Get all active projects for the authenticated user.
    * @returns An array of projects.
    */
   public getAllActiveProjects = async (): Promise<Project[]> => {
-    const user = getLoggedUser();
-
-    const projects = (
-      await api.get<Project[]>(`/projects/list-actives/${user.id}`)
-    ).data;
-
+    const projects = (await api.get<Project[]>("/projects/list-actives")).data;
     return projects;
   };
 
@@ -34,9 +26,7 @@ export class ProjectService {
    * @returns The id of the created or updated project.
    */
   public upsertProject = async (project: Project): Promise<string> => {
-    const user = getLoggedUser();
-    project.userId = user.id;
-    const response = await api.post<string>(`/projects/upsert`, project);
+    const response = await api.post<string>("/projects/upsert", project);
     return response.data;
   };
 

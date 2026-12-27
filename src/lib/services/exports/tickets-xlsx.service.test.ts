@@ -76,9 +76,7 @@ describe("TicketsXlsxService", () => {
 
     await service.exportAll({ locale, t });
 
-    expect(apiMock.get).toHaveBeenCalledWith("/tickets/list-all", {
-      params: { userId: mockLoggedUser.id },
-    });
+    expect(apiMock.get).toHaveBeenCalledWith("/tickets/list-all");
     expect(exportToExcel).toHaveBeenCalledWith(
       [expectedRow(tickets[1], locale), expectedRow(tickets[0], locale)],
       "tickets",
@@ -95,9 +93,7 @@ describe("TicketsXlsxService", () => {
 
     await service.exportAll({ locale, t });
 
-    expect(apiMock.get).toHaveBeenCalledWith("/tickets/list-all", {
-      params: { supportId: "s1" },
-    });
+    expect(apiMock.get).toHaveBeenCalledWith("/tickets/list-all");
   });
 
   it("exports the tickets already loaded on the current page", () => {
@@ -127,11 +123,9 @@ describe("TicketsXlsxService", () => {
 
     await service.exportSelected({ locale, t, dataIds: ["t9", "t2"] });
 
-    expect(apiMock.post).toHaveBeenCalledWith(
-      "/tickets/list-by-ids",
-      { ids: ["t9", "t2"] },
-      { params: { userId: mockLoggedUser.id } },
-    );
+    expect(apiMock.post).toHaveBeenCalledWith("/tickets/list-by-ids", {
+      ids: ["t9", "t2"],
+    });
     expect(exportToExcel).toHaveBeenCalledWith(
       [expectedRow(later, locale), expectedRow(earlier, locale)],
       "tickets",

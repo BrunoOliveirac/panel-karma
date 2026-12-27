@@ -1,6 +1,4 @@
-import { UserTypeEnum } from "../enums/user-type.enum";
 import { api } from "../client/axios";
-import { getLoggedUser } from "../helpers/get-logged-user";
 import {
   TicketCounts,
   TicketListParams,
@@ -9,42 +7,29 @@ import {
 
 interface AddTicketRequest {
   title: string;
-  userId: string;
   description: string;
 }
 
 /** Service layer for the shared ticket home. */
 export class TicketService {
   /**
-   * Create a new ticket.
+   * Create a new ticket for the authenticated user.
    * @param ticket - The ticket with title and description to create.
    * @returns Status.
    */
-  public createTicket = async (
-    ticket: Omit<AddTicketRequest, "userId">,
-  ): Promise<string> => {
-    const user = getLoggedUser();
-    const addTicketRequest: AddTicketRequest = { ...ticket, userId: user.id };
-
-    const response = await api.post<string>(
-      "/tickets/create",
-      addTicketRequest,
-    );
-
+  public createTicket = async (ticket: AddTicketRequest): Promise<string> => {
+    const response = await api.post<string>("/tickets/create", ticket);
     return response.data;
   };
 
   /**
-   * Support accepts a user ticket.
+   * Support accepts an open ticket.
    * @param ticketId Ticket's ID.
    * @returns Status.
    */
   public acceptTicket = async (ticketId: string): Promise<string> => {
-    const user = getLoggedUser();
-
     const response = await api.post<string>("/tickets/accept", {
       ticketId,
-      supportId: user.id,
     });
 
     return response.data;
@@ -71,21 +56,14 @@ export class TicketService {
   };
 
   /**
-   * Card totals for the logged user.
-   * Users and members are counted by userId. Support is counted by supportId.
+   * Card totals for the authenticated user.
    */
   public countTickets = async (): Promise<TicketCounts> => {
-    const user = getLoggedUser();
-
-    return (
-      await api.get<TicketCounts>("/tickets/counts", {
-        params: scopeParams(user.type, user.id),
-      })
-    ).data;
+    return (await api.get<TicketCounts>("/tickets/counts")).data;
   };
 
   /**
-   * One page of tickets for the logged user.
+   * One page of tickets for the authenticated user.
    * Called again when the page or the filters change.
    */
   public listTickets = async ({
@@ -97,12 +75,9 @@ export class TicketService {
     endDate,
     timeZone,
   }: TicketListParams): Promise<TicketListResponse> => {
-    const user = getLoggedUser();
-
     const params: Record<string, string | number | undefined> = {
       page,
       pageSize,
-      ...scopeParams(user.type, user.id),
     };
 
     if (query?.trim()) params.query = query.trim();
@@ -114,9 +89,4 @@ export class TicketService {
     return (await api.get<TicketListResponse>("/tickets/list", { params }))
       .data;
   };
-}
-
-function scopeParams(type: UserTypeEnum, id: string) {
-  if (type === UserTypeEnum.SUPPORT) return { supportId: id };
-  return { userId: id };
 }
