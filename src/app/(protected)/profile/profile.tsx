@@ -7,15 +7,15 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { SpinnerButton } from "@/components/ui/spinner-button";
-import { useAuth } from "@/lib/hooks/use-auth";
+import { FetchAuth, useAuth } from "@/lib/hooks/use-auth";
+import { authKeys } from "@/lib/queries/query-keys";
 import { ProfileService } from "@/lib/services/profile.service";
-import { useLoggedUserStore } from "@/lib/store/use-logged-user-store";
 import { useTitle } from "@/lib/store/use-title-store";
 import {
   ProfileForm,
   profileValidator,
 } from "@/lib/validators/profile.validator";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Camera, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -30,12 +30,17 @@ export default function Profile() {
   const { data } = useAuth();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [removingAvatar, setRemovingAvatar] = useState(false);
   const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
   const setTitle = useTitle((state) => state.setTitle);
   const profileService = useMemo(() => new ProfileService(), []);
   const user = data?.user;
+
+  const updateProfileMutation = useMutation({
+    mutationFn: (payload: Parameters<ProfileService["updateProfile"]>[0]) =>
+      profileService.updateProfile(payload),
+  });
+  const submitting = updateProfileMutation.isPending && !removingAvatar;
 
   const {
     control,
@@ -82,12 +87,8 @@ export default function Profile() {
    * Sync auth cache and form after a successful profile update.
    */
   const applyUpdatedUser = (updatedUser: NonNullable<typeof user>): void => {
-    useLoggedUserStore.getState().setUser(updatedUser);
-
-    queryClient.setQueryData(
-      ["auth"],
-      (current: { user: typeof updatedUser; locale: string } | undefined) =>
-        current ? { ...current, user: updatedUser } : current,
+    queryClient.setQueryData<FetchAuth>(authKeys.all, (current) =>
+      current ? { ...current, user: updatedUser } : current,
     );
 
     reset({
@@ -137,7 +138,7 @@ export default function Profile() {
     try {
       const values = getValues();
 
-      const updatedUser = await profileService.updateProfile({
+      const updatedUser = await updateProfileMutation.mutateAsync({
         name: values.name || user.name,
         email: (values.email || user.email).trim().toLowerCase(),
         avatar: dataUrl,
@@ -162,7 +163,7 @@ export default function Profile() {
       setRemovingAvatar(true);
       const values = getValues();
 
-      const updatedUser = await profileService.updateProfile({
+      const updatedUser = await updateProfileMutation.mutateAsync({
         name: values.name || user.name,
         email: (values.email || user.email).trim().toLowerCase(),
         avatar: "",
@@ -183,9 +184,7 @@ export default function Profile() {
    */
   const onSubmit = async (formData: ProfileForm): Promise<void> => {
     try {
-      setSubmitting(true);
-
-      const updatedUser = await profileService.updateProfile({
+      const updatedUser = await updateProfileMutation.mutateAsync({
         name: formData.name,
         email: formData.email.trim().toLowerCase(),
         avatar: formData.avatar || "",
@@ -197,8 +196,6 @@ export default function Profile() {
     } catch (error) {
       console.error(error);
       toast.error(t("could_not_update"));
-    } finally {
-      setSubmitting(false);
     }
   };
 

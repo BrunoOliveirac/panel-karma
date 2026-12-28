@@ -14,8 +14,8 @@ import { formatNotificationPlainText } from "../helpers/notification-content";
 import { Notification } from "../models/notification";
 import { useWebSocket } from "../providers/websocket-provider";
 import { useChatStore } from "../store/use-chat-store";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
 import { ChatMessageCreatedEvent } from "../ws/ws-types";
+import { useCurrentUser } from "./use-auth";
 import { useNotificationStream } from "./use-notification-stream";
 import { useSystemNotification } from "./use-system-notification";
 
@@ -41,7 +41,7 @@ function isTabActivelyFocused(): boolean {
  * @returns Browser notification permission state and permission requester.
  */
 export function useDesktopNotifications() {
-  const user = useLoggedUserStore((state) => state.user);
+  const user = useCurrentUser();
   const router = useRouter();
   const tNotifications = useTranslations("notifications");
   const tChat = useTranslations("chat");
@@ -127,13 +127,13 @@ export function useDesktopNotifications() {
   useEffect(() => {
     if (!isEligibleUser) return;
 
-    return subscribeToStreamNotification(({ notification, latestPromise }) => {
+    return subscribeToStreamNotification(({ notification, fetchLatest }) => {
       if (notification) {
         dispatchSystemNotification(notification);
         return;
       }
 
-      latestPromise
+      fetchLatest()
         .then((latest) => {
           const newest = latest.notifications[0];
           if (newest && !newest.read) {

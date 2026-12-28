@@ -11,37 +11,62 @@ import { useCallback, useEffect, useState } from "react";
 import {
   registerSessionExpiredListener,
   resetUnauthorizedSession,
+  runSessionCleanups,
 } from "../client/session";
 import { UserRouteMap } from "../enums/user-type.enum";
 import { SidebarItemMock } from "../mocks/sidebar-item.mock";
+import { authKeys } from "../queries/query-keys";
 import { ProfileService } from "../services/profile.service";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
 import { LocaleType } from "../types/locale-type";
 import { LoggedUser } from "../types/logged-user";
 
-interface FetchAuth {
+export interface FetchAuth {
   user: LoggedUser;
   locale: LocaleType;
 }
 
 async function fetchAuth(): Promise<FetchAuth> {
   const user = await new ProfileService().getProfile();
-  useLoggedUserStore.getState().setUser(user);
-
   const locale = (Cookies.get("locale") as LocaleType | undefined) || "en";
 
   return { user, locale };
 }
 
 async function clearSession() {
+  runSessionCleanups();
   await fetch("/api/logout", {
     method: "POST",
     credentials: "include",
   });
-  useLoggedUserStore.getState().setUser(null);
 }
 
-export function useAuth() {
+/**
+ * Reads the authenticated user and locale from the shared React Query cache
+ * without registering session lifecycle listeners or route redirects.
+ */
+export function useAuth(): UseQueryResult<FetchAuth, Error> {
+  return useQuery({
+    retry: false,
+    queryKey: authKeys.all,
+    queryFn: fetchAuth,
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * Convenience hook returning the currently authenticated user from the `auth` query cache.
+ */
+export function useCurrentUser(): LoggedUser | null {
+  const { data } = useAuth();
+  return data?.user ?? null;
+}
+
+/**
+ * Session orchestrator used exclusively by ProtectedLayout.
+ * Handles route authorization redirects, initial /profile failures,
+ * and the single-flight SessionExpiredDialog listener.
+ */
+export function useAuthSession() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
@@ -49,7 +74,7 @@ export function useAuth() {
 
   const query: UseQueryResult<FetchAuth, Error> = useQuery({
     retry: false,
-    queryKey: ["auth"],
+    queryKey: authKeys.all,
     queryFn: fetchAuth,
     staleTime: Infinity,
     enabled: !sessionExpired,
@@ -95,6 +120,7 @@ export function useAuth() {
 
   const acknowledgeSessionExpired = useCallback(() => {
     resetUnauthorizedSession();
+    runSessionCleanups();
     queryClient.clear();
     router.replace("/login");
   }, [queryClient, router]);

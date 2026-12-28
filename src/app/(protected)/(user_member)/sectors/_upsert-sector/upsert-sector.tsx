@@ -3,16 +3,15 @@
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
 import { SpinnerButton } from "@/components/ui/spinner-button";
 import { Switch } from "@/components/ui/switch";
 import { Sector } from "@/lib/models/sector";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
-import { SectorService } from "@/lib/services/sector.service";
+import { useUpsertSectorMutation } from "@/lib/queries/sectors.queries";
 import { upserSectorValidator } from "@/lib/validators/upsert-sector.validator";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Controller, useForm, UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -26,11 +25,10 @@ export default function UpsertSector({
   closeModal,
   dismissModal,
 }: { sector?: Sector } & ModalInjectedProps<boolean>) {
-  const sectorService = new SectorService();
   const sharedT = useTranslations("shared");
   const t = useTranslations("upsert_sector");
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const upsertMutation = useUpsertSectorMutation();
+  const submitting = upsertMutation.isPending;
 
   const {
     control,
@@ -47,8 +45,6 @@ export default function UpsertSector({
       setValue("name", sector.name);
       setValue("active", sector.active);
     }
-
-    setLoading(false);
   }, [sector, setValue]);
 
   /**
@@ -57,9 +53,8 @@ export default function UpsertSector({
    */
   const onSubmit = async (data: UpsertForm) => {
     try {
-      setSubmitting(true);
       const newSector = { ...sector, ...data, id: sector?.id } as Sector;
-      newSector.id = await sectorService.upsertSector(newSector);
+      newSector.id = await upsertMutation.mutateAsync(newSector);
 
       if (!sector) newSector.createdAt = new Date().toISOString();
 
@@ -68,18 +63,8 @@ export default function UpsertSector({
     } catch (error) {
       console.error(error);
       toast.error(t(`could_not_${sector ? "update" : "create"}`));
-    } finally {
-      setSubmitting(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="flex justify-center">
-        <Spinner />
-      </div>
-    );
-  }
 
   return (
     <section data-slot="upsert-sector-modal">

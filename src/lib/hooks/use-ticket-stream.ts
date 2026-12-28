@@ -1,15 +1,19 @@
 "use client";
 
+import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { registerSessionCleanup } from "../client/session";
 import { TicketStatusEnum } from "../enums/ticket-status.enum";
 import { Ticket, TicketStreamEvent } from "../models/ticket";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
+import { ticketKeys } from "../queries/query-keys";
+import { useCurrentUser } from "./use-auth";
 
 const ticketListeners = new Set<(event: TicketStreamEvent) => void>();
 const resyncListeners = new Set<() => void>();
 
 let eventSource: EventSource | null = null;
 let hasOpened = false;
+let activeQueryClient: QueryClient | null = null;
 
 const TICKET_STATUSES = new Set<string>(Object.values(TicketStatusEnum));
 
@@ -76,10 +80,15 @@ function handleStreamOpen() {
     return;
   }
 
+  if (activeQueryClient) {
+    void activeQueryClient.invalidateQueries({ queryKey: ticketKeys.all });
+  }
+
   resyncListeners.forEach((listener) => listener());
 }
 
-function startTicketStream() {
+function startTicketStream(queryClient: QueryClient) {
+  activeQueryClient = queryClient;
   if (eventSource) return;
 
   eventSource = new EventSource("/api/tickets/stream");
@@ -88,10 +97,11 @@ function startTicketStream() {
   eventSource.addEventListener("ticket", handleStreamEvent);
 }
 
-function stopTicketSession() {
+export function stopTicketSession() {
   eventSource?.close();
   eventSource = null;
   hasOpened = false;
+  activeQueryClient = null;
 }
 
 function subscribeToTicket(listener: (event: TicketStreamEvent) => void) {
@@ -108,22 +118,24 @@ function subscribeToResync(listener: () => void) {
   };
 }
 
-useLoggedUserStore.subscribe((state) => {
-  if (!state.user) stopTicketSession();
-});
+registerSessionCleanup(stopTicketSession);
 
 /**
  * Keep a single ticket SSE connection for the session.
  * Events carry the ticket and the status it had before the change.
  */
 export function useTicketStream() {
-  const user = useLoggedUserStore((state) => state.user);
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      stopTicketSession();
+      return;
+    }
 
-    startTicketStream();
-  }, [user]);
+    startTicketStream(queryClient);
+  }, [queryClient, user]);
 
   return { subscribeToTicket, subscribeToResync };
 }

@@ -3,7 +3,7 @@
 import SessionExpiredDialog from "@/components/global/session-expired-dialog/session-expired-dialog";
 import Sidebar from "@/components/layout/sidebar";
 import Topbar from "@/components/layout/topbar";
-import { useAuth } from "@/lib/hooks/use-auth";
+import { useAuthSession } from "@/lib/hooks/use-auth";
 import { useInactivityLogout } from "@/lib/hooks/use-inactivity-logout";
 import { SidebarItemMock } from "@/lib/mocks/sidebar-item.mock";
 import { ModalProvider } from "@/lib/providers/modal-provider";
@@ -24,7 +24,7 @@ export default function ProtectedLayout({
     data,
     sessionExpired,
     acknowledgeSessionExpired,
-  } = useAuth();
+  } = useAuthSession();
 
   if (sessionExpired) {
     return <SessionExpiredDialog open onClose={acknowledgeSessionExpired} />;

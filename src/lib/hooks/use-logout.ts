@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
+import { runSessionCleanups } from "../client/session";
 
 export function useLogout() {
   const router = useRouter();
@@ -14,7 +14,7 @@ export function useLogout() {
       credentials: "include",
     });
 
-    useLoggedUserStore.setState({ user: null });
+    runSessionCleanups();
     queryClient.clear();
     router.replace("/login");
   };

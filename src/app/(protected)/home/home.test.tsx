@@ -172,17 +172,23 @@ describe("Home", () => {
       });
     });
 
-    expect(screen.getByTestId("ticket-count-value-all")).toHaveTextContent("2");
-    expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
-      "0",
-    );
-    expect(
-      screen.getByTestId("ticket-count-value-in_progress"),
-    ).toHaveTextContent("2");
-    expect(screen.getByTestId("ticket-card")).toHaveTextContent("in_progress");
-    expect(screen.getByTestId("ticket-support")).toHaveTextContent(
-      "Bruno Lima",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("ticket-count-value-all")).toHaveTextContent(
+        "2",
+      );
+      expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
+        "0",
+      );
+      expect(
+        screen.getByTestId("ticket-count-value-in_progress"),
+      ).toHaveTextContent("2");
+      expect(screen.getByTestId("ticket-card")).toHaveTextContent(
+        "in_progress",
+      );
+      expect(screen.getByTestId("ticket-support")).toHaveTextContent(
+        "Bruno Lima",
+      );
+    });
     expect(listTicketsMock).toHaveBeenCalledTimes(callsBefore);
     expect(countTicketsMock).toHaveBeenCalledTimes(1);
   });
@@ -232,9 +238,11 @@ describe("Home", () => {
     expect(await screen.findByText("Paper jam")).toBeInTheDocument();
     expect(screen.getByTestId("ticket-count-all")).toBeInTheDocument();
     expect(screen.getByTestId("ticket-count-open")).toBeInTheDocument();
-    expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
-      "1",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
+        "1",
+      );
+    });
     expect(screen.getByTestId("ticket-count-all")).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -294,9 +302,11 @@ describe("Home", () => {
       );
     });
     expect(screen.getByTestId("ticket-count-open")).toBeInTheDocument();
-    expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
-      "1",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
+        "1",
+      );
+    });
     expect(screen.queryByTestId("ticket-count-all")).not.toBeInTheDocument();
     expect(screen.queryByText("assignee:")).not.toBeInTheDocument();
     expect(screen.queryByTestId("ticket-support")).not.toBeInTheDocument();
@@ -352,9 +362,11 @@ describe("Home", () => {
       });
     });
 
-    expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
-      "1",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
+        "1",
+      );
+    });
     expect(listTicketsMock).toHaveBeenCalledTimes(1);
 
     listTicketsMock.mockResolvedValue({
@@ -392,9 +404,11 @@ describe("Home", () => {
 
     expect(screen.getByText("Paper jam")).toBeInTheDocument();
     expect(screen.queryByText("Stale title")).not.toBeInTheDocument();
-    expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
-      "1",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
+        "1",
+      );
+    });
     expect(screen.getByTestId("ticket-count-value-all")).toHaveTextContent("2");
     expect(listTicketsMock).toHaveBeenCalledTimes(callsBefore);
     expect(countTicketsMock).toHaveBeenCalledTimes(1);
@@ -426,11 +440,15 @@ describe("Home", () => {
       });
     });
 
-    expect(screen.queryByText("Still open")).not.toBeInTheDocument();
-    expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
-      "2",
-    );
-    expect(screen.getByTestId("ticket-count-value-all")).toHaveTextContent("3");
+    await waitFor(() => {
+      expect(screen.queryByText("Still open")).not.toBeInTheDocument();
+      expect(screen.getByTestId("ticket-count-value-open")).toHaveTextContent(
+        "2",
+      );
+      expect(screen.getByTestId("ticket-count-value-all")).toHaveTextContent(
+        "3",
+      );
+    });
     expect(listTicketsMock).toHaveBeenCalledTimes(callsBefore);
     expect(countTicketsMock).toHaveBeenCalledTimes(1);
   });

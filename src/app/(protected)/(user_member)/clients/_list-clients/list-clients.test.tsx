@@ -250,24 +250,27 @@ describe("ListClients", () => {
   });
 
   it("Should toggle the favorite status of a client", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(1));
+    const initial = mockClients(1);
+    getAllClientsMock
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue([{ ...initial[0], favorite: false }]);
+    toggleFavoriteMock.mockResolvedValue("01");
     renderWithProviders(<ListClients />);
 
-    await waitFor(async () => {
-      // Expect Client 01 to be favorited
-      toggleFavoriteMock.mockResolvedValue("01");
-      expect(screen.getByAltText("favorited")).toBeInTheDocument();
+    expect(await screen.findByAltText("favorited")).toBeInTheDocument();
 
-      // Toggle the Client 01 to unfavorite
-      toggleFavoriteMock.mockResolvedValue("01");
-      await userEvent.click(screen.getByTestId("favorite-client-01"));
+    await userEvent.click(screen.getByTestId("favorite-client-01"));
+
+    await waitFor(() => {
       expect(screen.getByAltText("unfavorited")).toBeInTheDocument();
     });
   });
 
   it("Should delete a client after confirmation", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: true });
-    getAllClientsMock.mockResolvedValue(mockClients(1));
+    getAllClientsMock
+      .mockResolvedValueOnce(mockClients(1))
+      .mockResolvedValue([]);
     renderWithProviders(<ListClients />);
 
     await waitFor(

@@ -1,9 +1,8 @@
 import { useTranslations } from "next-intl";
 import { Button } from "../ui/button";
 import { SpinnerButton } from "../ui/spinner-button";
-import { useMemo, useState } from "react";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
-import { TicketService } from "@/lib/services/ticket.service";
+import { useCreateTicketMutation } from "@/lib/queries/tickets.queries";
 import { toast } from "sonner";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, UseFormReturn } from "react-hook-form";
@@ -23,9 +22,9 @@ export default function StartSupportModal({
 }: ModalInjectedProps<boolean>) {
   const sharedT = useTranslations("shared");
   const sidebarT = useTranslations("sidebar");
-  const [submitting, setSubmitting] = useState(false);
   const startSupportT = useTranslations("start_support");
-  const ticketService = useMemo(() => new TicketService(), []);
+  const createTicketMutation = useCreateTicketMutation();
+  const submitting = createTicketMutation.isPending;
 
   const {
     control,
@@ -37,20 +36,16 @@ export default function StartSupportModal({
   });
 
   /**
-   * Submit the form and create or update the sector.
-   * @param data The form data.
+   * Submit the form and create a ticket.
    */
   const onSubmit = async (startSupportForm: StartSupportForm) => {
     try {
-      setSubmitting(true);
-      await ticketService.createTicket(startSupportForm);
+      await createTicketMutation.mutateAsync(startSupportForm);
       toast.success(startSupportT("support_created"));
       dismissModal(true);
     } catch (error) {
       console.error(error);
       toast.error(startSupportT("could_not_start_support"));
-    } finally {
-      setSubmitting(false);
     }
   };
 

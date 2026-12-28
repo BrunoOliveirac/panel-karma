@@ -1,9 +1,19 @@
- import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { setMockLoggedUser } from "@/lib/mocks/logged-user.mock";
-import { LatestNotificationsResponse, Notification } from "@/lib/models/notification";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { runSessionCleanups } from "@/lib/client/session";
 import {
+  clearMockLoggedUser,
+  setMockLoggedUser,
+} from "@/lib/mocks/logged-user.mock";
+import {
+  LatestNotificationsResponse,
+  Notification,
+} from "@/lib/models/notification";
+import { notificationKeys } from "@/lib/queries/query-keys";
+import {
+  stopNotificationSession,
   useNotificationStream,
-  withLocalReadState,
 } from "./use-notification-stream";
 
 const getLatestNotificationsMock = jest.fn();
@@ -57,8 +67,16 @@ const latest: LatestNotificationsResponse = {
 
 describe("useNotificationStream", () => {
   const originalEventSource = global.EventSource;
+  let queryClient: QueryClient;
+
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client: queryClient }, children);
 
   beforeEach(() => {
+    stopNotificationSession();
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     MockEventSource.instances = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     global.EventSource = MockEventSource as any;
@@ -67,54 +85,33 @@ describe("useNotificationStream", () => {
   });
 
   afterEach(() => {
+    stopNotificationSession();
     cleanup();
     global.EventSource = originalEventSource;
   });
 
-  it("starts a stream and fetches the latest notifications for a logged user", async () => {
-    const { result } = renderHook(() => useNotificationStream());
+  it("starts a single notification stream for a logged user and closes on session cleanup", () => {
+    renderHook(() => useNotificationStream(), { wrapper });
+    renderHook(() => useNotificationStream(), { wrapper });
 
+    expect(MockEventSource.instances).toHaveLength(1);
     expect(MockEventSource.instances[0]?.url).toBe("/api/notifications/stream");
-    expect(result.current.notificationsPromise).not.toBeNull();
-    await expect(result.current.notificationsPromise).resolves.toEqual(latest);
-  });
-
-  it("applies local read marks without replacing the list promise", async () => {
-    const { result } = renderHook(() => useNotificationStream());
-    await result.current.notificationsPromise;
 
     act(() => {
-      result.current.markNotificationReadLocally("n1");
+      runSessionCleanups();
+      clearMockLoggedUser();
     });
 
-    expect(withLocalReadState(latest)).toEqual({
-      notifications: [{ ...notification, read: true }],
-      hasUnreadNotifications: false,
-    });
+    expect(MockEventSource.instances[0]?.close).toHaveBeenCalled();
   });
 
-  it("marks every notification as read locally", async () => {
-    const { result } = renderHook(() => useNotificationStream());
-    await result.current.notificationsPromise;
-
-    act(() => {
-      result.current.markAllNotificationsReadLocally();
-    });
-
-    expect(withLocalReadState(latest).hasUnreadNotifications).toBe(false);
-  });
-
-  it("notifies stream subscribers with a parsed notification", async () => {
-    const { result } = renderHook(() => useNotificationStream());
+  it("invalidates latest notifications query and notifies subscribers with a parsed notification", async () => {
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderHook(() => useNotificationStream(), { wrapper });
     const listener = jest.fn();
 
     act(() => {
       result.current.subscribeToStreamNotification(listener);
-    });
-
-    getLatestNotificationsMock.mockResolvedValueOnce({
-      notifications: [],
-      hasUnreadNotifications: false,
     });
 
     act(() => {
@@ -125,16 +122,20 @@ describe("useNotificationStream", () => {
     });
 
     await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: notificationKeys.latest(),
+      });
       expect(listener).toHaveBeenCalledWith(
         expect.objectContaining({
           notification: expect.objectContaining({ id: "n2", code: "system" }),
+          fetchLatest: expect.any(Function),
         }),
       );
     });
   });
 
-  it("ignores invalid streamed payloads", async () => {
-    const { result } = renderHook(() => useNotificationStream());
+  it("passes null notification for invalid streamed payloads", async () => {
+    const { result } = renderHook(() => useNotificationStream(), { wrapper });
     const listener = jest.fn();
 
     act(() => {
@@ -153,7 +154,7 @@ describe("useNotificationStream", () => {
   });
 
   it("parses wrapped notification payloads and default message events", async () => {
-    const { result } = renderHook(() => useNotificationStream());
+    const { result } = renderHook(() => useNotificationStream(), { wrapper });
     const listener = jest.fn();
     let unsubscribe: (() => void) | undefined;
 

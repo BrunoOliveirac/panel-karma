@@ -18,8 +18,6 @@ const markNotificationAsReadMock = jest.fn();
 const markAllNotificationsAsReadMock = jest.fn();
 const deleteNotificationMock = jest.fn();
 const refreshNotificationsMock = jest.fn();
-const markNotificationReadLocallyMock = jest.fn();
-const markAllNotificationsReadLocallyMock = jest.fn();
 
 let streamListener: ((payload: StreamNotificationPayload) => void) | null =
   null;
@@ -96,13 +94,7 @@ function mockStream() {
   streamListener = null;
 
   jest.mocked(useNotificationStream).mockReturnValue({
-    notificationsPromise: Promise.resolve({
-      notifications: [],
-      hasUnreadNotifications: false,
-    }),
     refreshNotifications: refreshNotificationsMock,
-    markNotificationReadLocally: markNotificationReadLocallyMock,
-    markAllNotificationsReadLocally: markAllNotificationsReadLocallyMock,
     subscribeToStreamNotification: (listener) => {
       streamListener = listener;
       return () => {
@@ -325,7 +317,6 @@ describe("Notifications", () => {
 
     await waitFor(() => {
       expect(markNotificationAsReadMock).toHaveBeenCalledWith("01");
-      expect(markNotificationReadLocallyMock).toHaveBeenCalledWith("01");
       expect(toast.success).toHaveBeenCalledWith("notification_marked_as_read");
     });
   });
@@ -342,10 +333,11 @@ describe("Notifications", () => {
     await act(async () => {
       streamListener?.({
         notification: incoming,
-        latestPromise: Promise.resolve({
-          notifications: [...notifications, incoming],
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications: [...notifications, incoming],
+            hasUnreadNotifications: true,
+          }),
       });
     });
 
@@ -363,10 +355,11 @@ describe("Notifications", () => {
     await act(async () => {
       streamListener?.({
         notification: mockNotification({ id: "99", referenceLabel: "User 02" }),
-        latestPromise: Promise.resolve({
-          notifications,
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications,
+            hasUnreadNotifications: true,
+          }),
       });
     });
 
@@ -397,10 +390,11 @@ describe("Notifications", () => {
     await act(async () => {
       streamListener?.({
         notification: mockNotification({ id: "99", referenceLabel: "User 02" }),
-        latestPromise: Promise.resolve({
-          notifications,
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications,
+            hasUnreadNotifications: true,
+          }),
       });
     });
 
@@ -422,10 +416,11 @@ describe("Notifications", () => {
           referenceLabel: "User 02",
           user: { ...mockUser, name: "User 02" },
         }),
-        latestPromise: Promise.resolve({
-          notifications,
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications,
+            hasUnreadNotifications: true,
+          }),
       });
     });
 
@@ -451,10 +446,11 @@ describe("Notifications", () => {
     await act(async () => {
       streamListener?.({
         notification: incoming,
-        latestPromise: Promise.resolve({
-          notifications: [...notifications, incoming],
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications: [...notifications, incoming],
+            hasUnreadNotifications: true,
+          }),
       });
     });
 

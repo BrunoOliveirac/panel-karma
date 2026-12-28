@@ -1,20 +1,21 @@
 "use client";
 
-import {
-  LatestNotificationsResponse,
-  Notification,
-} from "@/lib/models/notification";
-import {
-  useNotificationStream,
-  withLocalReadState,
-} from "@/lib/hooks/use-notification-stream";
 import { getNotificationIntlParams } from "@/lib/helpers/notification-content";
-import { NotificationService } from "@/lib/services/notification.service";
+import { useCurrentUser } from "@/lib/hooks/use-auth";
+import { useDesktopNotifications } from "@/lib/hooks/use-desktop-notifications";
+import { useNotificationStream } from "@/lib/hooks/use-notification-stream";
+import { Notification } from "@/lib/models/notification";
+import {
+  useDeleteNotificationMutation,
+  useLatestNotificationsQuery,
+  useMarkAllNotificationsAsReadMutation,
+  useMarkNotificationAsReadMutation,
+} from "@/lib/queries/notifications.queries";
 import { cn } from "@/lib/utils/cn";
 import { richIntl } from "@/lib/utils/rich-intl";
 import { Bell, Cog, FolderOpenDot, Ticket, UserCircle } from "lucide-react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { Suspense, use, useMemo } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import {
@@ -23,17 +24,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../ui/popover";
-import { Spinner } from "../ui/spinner";
-import Link from "next/link";
 import { Separator } from "../ui/separator";
-import { useDesktopNotifications } from "@/lib/hooks/use-desktop-notifications";
-
-interface UserNotificationProps {
-  notificationsPromise: Promise<LatestNotificationsResponse>;
-  refreshNotifications: () => void;
-  markNotificationReadLocally: (notificationId: string) => void;
-  markAllNotificationsReadLocally: () => void;
-}
+import { Spinner } from "../ui/spinner";
 
 const notificationIconRecord: Record<string, React.ReactNode> = {
   system: <Cog size={16} />,
@@ -43,13 +35,13 @@ const notificationIconRecord: Record<string, React.ReactNode> = {
 };
 
 export default function UserNotification() {
-  const {
-    notificationsPromise,
-    refreshNotifications,
-    markNotificationReadLocally,
-    markAllNotificationsReadLocally,
-  } = useNotificationStream();
+  const user = useCurrentUser();
+  useNotificationStream();
   const { permission, requestPermission } = useDesktopNotifications();
+  const { data, isLoading } = useLatestNotificationsQuery(Boolean(user));
+
+  const hasUnreadNotifications = data?.hasUnreadNotifications ?? false;
+  const notifications = data?.notifications ?? [];
 
   const handleBellClick = () => {
     if (permission === "default") {
@@ -60,77 +52,46 @@ export default function UserNotification() {
   return (
     <Popover>
       <PopoverTrigger asChild data-slot="user-notification-bell">
-        <button
-          type="button"
-          className="relative"
-          onClick={handleBellClick}
-        >
+        <button type="button" className="relative" onClick={handleBellClick}>
           <Bell className="text-primary" size={20} />
 
-          {notificationsPromise && (
-            <Suspense fallback={null}>
-              <UnreadBadge notificationsPromise={notificationsPromise} />
-            </Suspense>
+          {hasUnreadNotifications && (
+            <span className="absolute -top-0.5 -right-0.5 bg-primary text-white rounded-full w-3 h-3 flex items-center justify-center text-xs" />
           )}
         </button>
       </PopoverTrigger>
 
       <PopoverContent className="w-80 py-3! px-0! rounded-xl" align="end">
-        {notificationsPromise && (
-          <Suspense
-            fallback={
-              <div className="flex justify-center">
-                <Spinner />
-              </div>
-            }
-          >
-            <NotificationItems
-              notificationsPromise={notificationsPromise}
-              refreshNotifications={refreshNotifications}
-              markNotificationReadLocally={markNotificationReadLocally}
-              markAllNotificationsReadLocally={markAllNotificationsReadLocally}
-            />
-          </Suspense>
+        {isLoading ? (
+          <div className="flex justify-center">
+            <Spinner />
+          </div>
+        ) : (
+          <NotificationItems
+            notifications={notifications}
+            hasUnreadNotifications={hasUnreadNotifications}
+          />
         )}
       </PopoverContent>
     </Popover>
   );
 }
 
-function UnreadBadge({
-  notificationsPromise,
-}: Pick<UserNotificationProps, "notificationsPromise">) {
-  const { hasUnreadNotifications } = withLocalReadState(
-    use(notificationsPromise),
-  );
-
-  if (!hasUnreadNotifications) return null;
-
-  return (
-    <span className="absolute -top-0.5 -right-0.5 bg-primary text-white rounded-full w-3 h-3 flex items-center justify-center text-xs" />
-  );
-}
-
 function NotificationItems({
-  notificationsPromise,
-  refreshNotifications,
-  markNotificationReadLocally,
-  markAllNotificationsReadLocally,
-}: UserNotificationProps) {
+  notifications,
+  hasUnreadNotifications,
+}: {
+  notifications: Notification[];
+  hasUnreadNotifications: boolean;
+}) {
   const now = useNow();
   const format = useFormatter();
   const t = useTranslations("notifications");
-  const notificationService = useMemo(() => new NotificationService(), []);
 
-  const { hasUnreadNotifications, notifications } = withLocalReadState(
-    use(notificationsPromise),
-  );
+  const markAsReadMutation = useMarkNotificationAsReadMutation();
+  const markAllAsReadMutation = useMarkAllNotificationsAsReadMutation();
+  const deleteMutation = useDeleteNotificationMutation();
 
-  /**
-   * Set the content of the notification.
-   * @param notification - The notification to set the content for.
-   * @returns The content of the notification.
-   */
   const setContentNotification = (notification: Notification) => {
     return t.rich(notification.code, {
       ...getNotificationIntlParams(notification),
@@ -138,15 +99,9 @@ function NotificationItems({
     });
   };
 
-  /**
-   * Mark a notification as read.
-   * @param notificationId - The ID of the notification to mark as read.
-   * @returns void
-   */
   const markNotificationAsRead = async (notificationId: string) => {
     try {
-      await notificationService.markNotificationAsRead(notificationId);
-      markNotificationReadLocally(notificationId);
+      await markAsReadMutation.mutateAsync(notificationId);
       toast.success(t("notification_marked_as_read"));
     } catch (error) {
       console.error(error);
@@ -154,14 +109,9 @@ function NotificationItems({
     }
   };
 
-  /**
-   * Mark all notifications as read.
-   * @returns void
-   */
   const markAllNotificationsAsRead = async () => {
     try {
-      await notificationService.markAllNotificationsAsRead();
-      markAllNotificationsReadLocally();
+      await markAllAsReadMutation.mutateAsync();
       toast.success(t("notification_marked_all_as_read"));
     } catch (error) {
       console.error(error);
@@ -169,15 +119,9 @@ function NotificationItems({
     }
   };
 
-  /**
-   * Delete a notification.
-   * @param notificationId - The ID of the notification to delete.
-   * @returns void
-   */
   const deleteNotification = async (notificationId: string) => {
     try {
-      await notificationService.deleteNotification(notificationId);
-      refreshNotifications();
+      await deleteMutation.mutateAsync(notificationId);
       toast.success(t("notification_deleted"));
     } catch (error) {
       console.error(error);

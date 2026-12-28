@@ -24,7 +24,11 @@ import {
 } from "@/components/ui/tooltip";
 import { Support } from "@/lib/models/support";
 import { useModal } from "@/lib/providers/modal-provider";
-import { SupportService } from "@/lib/services/support.service";
+import {
+  useDeleteSupportMutation,
+  useSupportsQuery,
+  useToggleSupportStatusMutation,
+} from "@/lib/queries/supports.queries";
 import { useTitle } from "@/lib/store/use-title-store";
 import { KeyRound, Lock, Pencil, Search, Trash, Unlock } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
@@ -42,16 +46,17 @@ export default function ListSupports() {
   const router = useRouter();
   const format = useFormatter();
   const { openModal } = useModal();
-  const isFirstLoad = useRef(true);
+  const handledDeepLinkRef = useRef<string | null>(null);
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
   const t = useTranslations("list_supports");
   const sharedT = useTranslations("shared");
-  const [loading, setLoading] = useState(false);
   const setTitle = useTitle((state) => state.setTitle);
-  const [mainSupports, setMainSupports] = useState<Support[]>([]);
-  const supportService = useMemo(() => new SupportService(), []);
+
+  const { data: mainSupports = [], isLoading: loading } = useSupportsQuery();
+  const toggleStatusMutation = useToggleSupportStatusMutation();
+  const deleteSupportMutation = useDeleteSupportMutation();
 
   const filteredSupports = useMemo(() => {
     let filtered = mainSupports;
@@ -74,41 +79,22 @@ export default function ListSupports() {
   }, [filteredSupports, page, pageSize]);
 
   const openUpsertSupportModal = useCallback(
-    async (support?: Support): Promise<void> => {
-      if (support && !isFirstLoad.current) {
+    async (support?: Support, skipPushParam = false): Promise<void> => {
+      if (support && !skipPushParam) {
         const params = new URLSearchParams(searchParams.toString());
         params.set("support", support.id);
         router.push(`?${params.toString()}`);
       }
 
-      const newSupport = (await openModal(UpsertSupport, {
+      await openModal(UpsertSupport, {
         support,
-      })) as unknown as Support;
+      });
 
       const newParams = new URLSearchParams(searchParams.toString());
       newParams.delete("support");
       router.push(`?${newParams.toString()}`);
-
-      if (!newSupport) return;
-
-      if (support) {
-        const index = mainSupports.findIndex((s) => s.id === support.id);
-        if (index < 0) return;
-
-        setMainSupports((supports) => {
-          const newSupports = [...supports];
-          newSupports[index] = newSupport;
-          return newSupports;
-        });
-      } else {
-        setMainSupports(
-          [newSupport, ...mainSupports].sort((prev, next) =>
-            prev.name.localeCompare(next.name),
-          ),
-        );
-      }
     },
-    [mainSupports, openModal, router, searchParams],
+    [openModal, router, searchParams],
   );
 
   const openChangePasswordModal = async (support: Support) => {
@@ -120,44 +106,28 @@ export default function ListSupports() {
   };
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        setTitle(t("support_list"));
-        const supports = await supportService.getAllSupports();
-        setMainSupports(supports);
-        const supportId = searchParams.get("support");
+    setTitle(t("support_list"));
+  }, [setTitle, t]);
 
-        if (supportId) {
-          const supportIndex = supports.findIndex((s) => s.id === supportId);
-          if (supportIndex >= 0) openUpsertSupportModal(supports[supportIndex]);
-        }
+  useEffect(() => {
+    const supportId = searchParams.get("support");
+    if (!supportId || !mainSupports.length) return;
+    if (handledDeepLinkRef.current === supportId) return;
 
-        isFirstLoad.current = false;
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    }
+    const target = mainSupports.find((s) => s.id === supportId);
+    if (!target) return;
 
-    if (!isFirstLoad.current) return;
-    loadData();
-  }, [supportService, openUpsertSupportModal, searchParams, setTitle, t]);
+    handledDeepLinkRef.current = supportId;
+    void openUpsertSupportModal(target, true);
+  }, [mainSupports, openUpsertSupportModal, searchParams]);
 
   const toggleSupportStatus = async (support: Support) => {
+    const nextActive = !support.active;
+
     try {
-      await supportService.toggleStatus(support.id);
-
-      setMainSupports((supports) => {
-        const newSupports = [...supports];
-        const index = newSupports.findIndex((s) => s.id === support.id);
-        newSupports[index].active = !support.active;
-        return newSupports;
-      });
-
+      await toggleStatusMutation.mutateAsync(support.id);
       toast.success(
-        t(`successfully_${!support.active ? "activated" : "deactivated"}`),
+        t(`successfully_${nextActive ? "activated" : "deactivated"}`),
       );
     } catch (error) {
       console.error(error);
@@ -181,12 +151,10 @@ export default function ListSupports() {
 
       if (!response?.isConfirmed) return;
 
-      await supportService.deleteSupport(supportId);
+      await deleteSupportMutation.mutateAsync(supportId);
       toast.success(t("support_deleted"));
 
-      if (paginatedSupports.length === 1) setPage(page - 1);
-
-      setMainSupports((supports) => supports.filter((s) => s.id !== supportId));
+      if (paginatedSupports.length === 1 && page > 1) setPage(page - 1);
     } catch (error) {
       console.error(error);
       toast.error(t("could_not_delete"));

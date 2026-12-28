@@ -15,7 +15,11 @@ import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Client } from "@/lib/models/client";
 import { useModal } from "@/lib/providers/modal-provider";
-import { ClientService } from "@/lib/services/client.service";
+import {
+  useClientsQuery,
+  useDeleteClientMutation,
+  useToggleClientFavoriteMutation,
+} from "@/lib/queries/clients.queries";
 import { useTitle } from "@/lib/store/use-title-store";
 import { FormatCurrency } from "@/lib/utils/set-currency";
 import { PackageOpenIcon, Search, Trash } from "lucide-react";
@@ -50,19 +54,20 @@ function retainVisibleSelection(current: Set<string>, clients: Client[]) {
 export default function ListClients() {
   const pageSize = 10;
   const router = useRouter();
-  const isFirstLoad = useRef(true);
+  const handledDeepLinkRef = useRef<string | null>(null);
   const { openModal } = useModal();
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
   const sharedT = useTranslations("shared");
   const t = useTranslations("list_clients");
-  const [loading, setLoading] = useState(false);
   const [selectedTab, setSelectedTab] = useState("all");
   const setTitle = useTitle((state) => state.setTitle);
-  const [mainClients, setMainClients] = useState<Client[]>([]);
-  const clientService = useMemo(() => new ClientService(), []);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+
+  const { data: mainClients = [], isLoading: loading } = useClientsQuery();
+  const toggleFavoriteMutation = useToggleClientFavoriteMutation();
+  const deleteClientMutation = useDeleteClientMutation();
 
   const selectedClientIds = useMemo(() => [...selectedIds], [selectedIds]);
 
@@ -134,93 +139,56 @@ export default function ListClients() {
   /**
    * Open the upsert client modal.
    * @param client The client to edit.
-   * @param index The index of the client in the list.
    */
   const openUpsertClientModal = useCallback(
-    async (client?: Client): Promise<void> => {
-      if (client && !isFirstLoad.current) {
+    async (client?: Client, skipPushParam = false): Promise<void> => {
+      if (client && !skipPushParam) {
         const params = new URLSearchParams(searchParams.toString());
         params.set("client", client.id);
         router.push(`?${params.toString()}`);
       }
 
-      const newClient = (await openModal(
-        UpsertClient,
-        { client },
-        { className: "!p-0" },
-      )) as unknown as Client;
+      await openModal(UpsertClient, { client }, { className: "!p-0" });
 
       const newParams = new URLSearchParams(searchParams.toString());
       newParams.delete("client");
       router.push(`?${newParams.toString()}`);
-
-      if (!newClient) return;
-
-      if (client) {
-        const index = mainClients.findIndex((c) => c.id === client.id);
-        if (index < 0) return;
-
-        setMainClients((clients) => {
-          const newClients = [...clients];
-          newClients[index] = newClient;
-          return newClients;
-        });
-      } else {
-        setMainClients(
-          [newClient, ...mainClients].sort((prev, next) =>
-            prev.name.localeCompare(next.name),
-          ),
-        );
-      }
     },
-    [mainClients, openModal, router, searchParams],
+    [openModal, router, searchParams],
   );
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        setTitle(t("client_list"));
-        const clients = await clientService.getAllClients();
-        setMainClients(clients);
-        const client = searchParams.get("client");
+    setTitle(t("client_list"));
+  }, [setTitle, t]);
 
-        if (client) {
-          const clientIndex = clients.findIndex((c) => c.id === client);
-          openUpsertClientModal(clients[clientIndex]);
-        }
+  useEffect(() => {
+    const clientId = searchParams.get("client");
+    if (!clientId || !mainClients.length) return;
+    if (handledDeepLinkRef.current === clientId) return;
 
-        isFirstLoad.current = false;
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    }
+    const target = mainClients.find((c) => c.id === clientId);
+    if (!target) return;
 
-    if (!isFirstLoad.current) return;
-    loadData();
-  }, [clientService, openUpsertClientModal, searchParams, setTitle, t]);
+    handledDeepLinkRef.current = clientId;
+    void openUpsertClientModal(target, true);
+  }, [mainClients, openUpsertClientModal, searchParams]);
 
   /**
    * Toggle the favorite status of a client.
    * @param client The client to toggle the favorite status.
    */
   const toggleFavorite = async (client: Client) => {
-    try {
-      setMainClients((clients) =>
-        clients.map((prevClient) =>
-          prevClient.id === client.id
-            ? { ...prevClient, favorite: !client.favorite }
-            : prevClient,
-        ),
-      );
+    const nextFavorite = !client.favorite;
 
-      await clientService.toggleFavorite(client.id, !client.favorite);
-      toast.success(t(`client_${!client.favorite ? "" : "un"}favorited`));
+    try {
+      await toggleFavoriteMutation.mutateAsync({
+        clientId: client.id,
+        favorite: nextFavorite,
+      });
+      toast.success(t(`client_${nextFavorite ? "" : "un"}favorited`));
     } catch (error) {
       console.error(error);
-      toast.error(t(`could_not_${!client.favorite ? "" : "un"}favorite`));
+      toast.error(t(`could_not_${nextFavorite ? "" : "un"}favorite`));
     }
   };
 
@@ -244,12 +212,10 @@ export default function ListClients() {
 
       if (!response?.isConfirmed) return;
 
-      await clientService.deleteClient(clientId);
+      await deleteClientMutation.mutateAsync(clientId);
       toast.success(t("client_deleted"));
 
-      if (paginatedClients.length === 1) setPage(page - 1);
-
-      setMainClients((clients) => clients.filter((c) => c.id !== clientId));
+      if (paginatedClients.length === 1 && page > 1) setPage(page - 1);
     } catch (error) {
       console.error(error);
       toast.error(t("could_not_delete"));

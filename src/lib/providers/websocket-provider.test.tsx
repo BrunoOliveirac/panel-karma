@@ -1,6 +1,8 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
 import {
+  registerQueryClient,
   registerSessionExpiredListener,
   resetUnauthorizedSession,
 } from "../client/session";
@@ -8,8 +10,9 @@ import { ChatMessageKindEnum } from "../enums/chat-message-kind.enum";
 import { ChatStatusEnum } from "../enums/chat-status.enum";
 import { ChatTypeEnum } from "../enums/chat-type.enum";
 import { UserTypeEnum } from "../enums/user-type.enum";
+import { setMockLoggedUser } from "../mocks/logged-user.mock";
+import { chatKeys } from "../queries/query-keys";
 import { useChatStore } from "../store/use-chat-store";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
 import { useWebSocket, WebSocketProvider } from "./websocket-provider";
 
 const getUnreadCountMock = jest.fn();
@@ -55,9 +58,6 @@ class MockWebSocket {
   }
 }
 
-const wrapper = ({ children }: { children: React.ReactNode }) =>
-  React.createElement(WebSocketProvider, null, children);
-
 const baseUser = {
   id: "u1",
   name: "Bruno",
@@ -70,10 +70,21 @@ const baseUser = {
 describe("WebSocketProvider", () => {
   const originalWebSocket = global.WebSocket;
   const originalFetch = global.fetch;
+  let queryClient: QueryClient;
+
+  const wrapper = ({ children }: { children: React.ReactNode }) =>
+    React.createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      React.createElement(WebSocketProvider, null, children),
+    );
 
   beforeEach(() => {
     jest.clearAllMocks();
     resetUnauthorizedSession();
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     MockWebSocket.instances = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     global.WebSocket = MockWebSocket as any;
@@ -85,7 +96,7 @@ describe("WebSocketProvider", () => {
     getUnreadCountMock.mockResolvedValue(2);
     markAsReadMock.mockResolvedValue(0);
     useChatStore.getState().reset();
-    useLoggedUserStore.getState().setUser(baseUser);
+    setMockLoggedUser(baseUser);
   });
 
   afterEach(() => {
@@ -95,7 +106,7 @@ describe("WebSocketProvider", () => {
     global.fetch = originalFetch;
   });
 
-  it("connects with a WS ticket, hydrates unread count, and dispatches subscribed chat events", async () => {
+  it("connects with a WS ticket, hydrates unread count in React Query, and dispatches subscribed chat events", async () => {
     const handler = jest.fn();
     const { result } = renderHook(() => useWebSocket(), { wrapper });
 
@@ -112,7 +123,7 @@ describe("WebSocketProvider", () => {
 
     await waitFor(() => {
       expect(result.current.status).toBe("connected");
-      expect(useChatStore.getState().unreadChatsCount).toBe(2);
+      expect(queryClient.getQueryData(chatKeys.unreadCount())).toBe(2);
     });
 
     let unsubscribe: (() => void) | undefined;
@@ -157,7 +168,7 @@ describe("WebSocketProvider", () => {
       messageEvent,
       expect.objectContaining({ type: "chat.message.created" }),
     );
-    expect(useChatStore.getState().unreadChatsCount).toBe(3);
+    expect(queryClient.getQueryData(chatKeys.unreadCount())).toBe(3);
 
     act(() => {
       unsubscribe?.();
@@ -211,8 +222,8 @@ describe("WebSocketProvider", () => {
   });
 
   it("resets chat store and does not fetch unread count for ADMIN users", async () => {
-    useChatStore.getState().setUnreadChatsCount(5);
-    useLoggedUserStore.getState().setUser({
+    useChatStore.getState().setActiveChatId("chat-1");
+    setMockLoggedUser({
       ...baseUser,
       type: UserTypeEnum.ADMIN,
     });
@@ -220,7 +231,7 @@ describe("WebSocketProvider", () => {
     renderHook(() => useWebSocket(), { wrapper });
 
     await waitFor(() => {
-      expect(useChatStore.getState().unreadChatsCount).toBe(0);
+      expect(useChatStore.getState().activeChatId).toBeNull();
     });
 
     expect(getUnreadCountMock).not.toHaveBeenCalled();
@@ -229,6 +240,8 @@ describe("WebSocketProvider", () => {
   it("stops reconnecting and triggers session expiration when /ws/ticket returns 401", async () => {
     jest.useFakeTimers();
     const sessionExpiredListener = jest.fn();
+    const clearSpy = jest.spyOn(queryClient, "clear");
+    const unregisterClient = registerQueryClient(queryClient);
     const unregister = registerSessionExpiredListener(sessionExpiredListener);
 
     const fetchMock = jest
@@ -244,7 +257,7 @@ describe("WebSocketProvider", () => {
     });
 
     expect(result.current.status).toBe("disconnected");
-    expect(useLoggedUserStore.getState().user).toBeNull();
+    expect(clearSpy).toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
       method: "POST",
       credentials: "include",
@@ -259,6 +272,7 @@ describe("WebSocketProvider", () => {
     expect(MockWebSocket.instances).toHaveLength(0);
 
     unregister();
+    unregisterClient();
     jest.useRealTimers();
   });
 
@@ -283,11 +297,9 @@ describe("WebSocketProvider", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sessionExpiredListener).not.toHaveBeenCalled();
-    expect(useLoggedUserStore.getState().user).toEqual(baseUser);
     expect(MockWebSocket.instances).toHaveLength(0);
 
     unregister();
     jest.useRealTimers();
   });
 });
-

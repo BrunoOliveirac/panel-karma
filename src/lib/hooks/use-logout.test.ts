@@ -1,8 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { mockLoggedUser } from "@/lib/mocks/logged-user.mock";
-import { useLoggedUserStore } from "@/lib/store/use-logged-user-store";
+import { registerSessionCleanup } from "@/lib/client/session";
 import { useLogout } from "./use-logout";
 
 const replaceMock = jest.fn();
@@ -24,8 +23,9 @@ describe("useLogout", () => {
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 
-  it("clears the session and redirects to login", async () => {
-    expect(useLoggedUserStore.getState().user).toEqual(mockLoggedUser);
+  it("clears the session, runs session cleanups, and redirects to login", async () => {
+    const cleanup = jest.fn();
+    const unregister = registerSessionCleanup(cleanup);
 
     const { result } = renderHook(() => useLogout(), { wrapper });
     await result.current();
@@ -34,8 +34,10 @@ describe("useLogout", () => {
       method: "POST",
       credentials: "include",
     });
-    expect(useLoggedUserStore.getState().user).toBeNull();
+    expect(cleanup).toHaveBeenCalledTimes(1);
     expect(clearSpy).toHaveBeenCalled();
     expect(replaceMock).toHaveBeenCalledWith("/login");
+
+    unregister();
   });
 });

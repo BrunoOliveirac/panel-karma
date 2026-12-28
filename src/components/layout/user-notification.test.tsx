@@ -1,10 +1,9 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { renderWithProviders } from "@/lib/mocks/render-with-providers.mock";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import UserNotification from "./user-notification";
 
 const requestPermissionMock = jest.fn();
-const refreshNotificationsMock = jest.fn();
-const markNotificationReadLocallyMock = jest.fn();
-const markAllNotificationsReadLocallyMock = jest.fn();
+const getLatestNotificationsMock = jest.fn();
 
 let mockPermission: NotificationPermission | "unsupported" = "default";
 let mockHasUnread = false;
@@ -20,20 +19,21 @@ jest.mock("next-intl", () => ({
   useNow: () => new Date("2026-08-28T15:00:00.000Z"),
 }));
 
+jest.mock("@/lib/services/notification.service", () => ({
+  NotificationService: jest.fn().mockImplementation(() => ({
+    getLatestNotifications: (...args: unknown[]) =>
+      getLatestNotificationsMock(...args),
+    markNotificationAsRead: jest.fn(),
+    markAllNotificationsAsRead: jest.fn(),
+    deleteNotification: jest.fn(),
+  })),
+}));
+
 jest.mock("@/lib/hooks/use-notification-stream", () => ({
   useNotificationStream: () => ({
-    notificationsPromise: Promise.resolve({
-      notifications: [],
-      hasUnreadNotifications: mockHasUnread,
-    }),
-    refreshNotifications: refreshNotificationsMock,
-    markNotificationReadLocally: markNotificationReadLocallyMock,
-    markAllNotificationsReadLocally: markAllNotificationsReadLocallyMock,
+    refreshNotifications: jest.fn(),
+    subscribeToStreamNotification: jest.fn(() => jest.fn()),
   }),
-  withLocalReadState: (data: {
-    notifications: unknown[];
-    hasUnreadNotifications: boolean;
-  }) => data,
 }));
 
 jest.mock("@/lib/hooks/use-desktop-notifications", () => ({
@@ -48,6 +48,12 @@ describe("UserNotification", () => {
     jest.clearAllMocks();
     mockPermission = "default";
     mockHasUnread = false;
+    getLatestNotificationsMock.mockImplementation(() =>
+      Promise.resolve({
+        notifications: [],
+        hasUnreadNotifications: mockHasUnread,
+      }),
+    );
   });
 
   afterEach(() => {
@@ -55,9 +61,7 @@ describe("UserNotification", () => {
   });
 
   it("requests desktop notification permission when clicking the bell with default permission", async () => {
-    await act(async () => {
-      render(<UserNotification />);
-    });
+    renderWithProviders(<UserNotification />);
 
     fireEvent.click(screen.getByRole("button"));
 
@@ -67,9 +71,7 @@ describe("UserNotification", () => {
   it("does not request permission again when permission is already granted or denied", async () => {
     mockPermission = "granted";
 
-    await act(async () => {
-      render(<UserNotification />);
-    });
+    renderWithProviders(<UserNotification />);
 
     fireEvent.click(screen.getByRole("button"));
 
@@ -78,9 +80,7 @@ describe("UserNotification", () => {
     cleanup();
     mockPermission = "denied";
 
-    await act(async () => {
-      render(<UserNotification />);
-    });
+    renderWithProviders(<UserNotification />);
 
     fireEvent.click(screen.getByRole("button"));
 
@@ -90,13 +90,11 @@ describe("UserNotification", () => {
   it("renders the unread dot when there are unread notifications", async () => {
     mockHasUnread = true;
 
-    await act(async () => {
-      render(<UserNotification />);
+    renderWithProviders(<UserNotification />);
+
+    await waitFor(() => {
+      const button = screen.getByRole("button");
+      expect(button.querySelector("span")).toBeInTheDocument();
     });
-
-    const button = screen.getByRole("button");
-
-    expect(button.querySelector("span")).toBeInTheDocument();
   });
 });
-

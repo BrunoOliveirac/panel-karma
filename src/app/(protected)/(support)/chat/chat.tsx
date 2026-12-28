@@ -3,19 +3,28 @@
 import { ChatStatusEnum } from "@/lib/enums/chat-status.enum";
 import { ChatTypeEnum } from "@/lib/enums/chat-type.enum";
 import { UserTypeEnum } from "@/lib/enums/user-type.enum";
+import { useCurrentUser } from "@/lib/hooks/use-auth";
 import {
   ChatMessage,
+  ChatMessagePage,
   ChatSummary,
   SendChatMessagePayload,
 } from "@/lib/interfaces/chat";
 import { useModal } from "@/lib/providers/modal-provider";
 import { useWebSocket } from "@/lib/providers/websocket-provider";
+import {
+  useChatListQuery,
+  useChatMessagesInfiniteQuery,
+  useMarkChatReadMutation,
+  useSendChatMessageMutation,
+} from "@/lib/queries/chat.queries";
+import { chatKeys, ticketKeys } from "@/lib/queries/query-keys";
 import { chatService } from "@/lib/services/chat.service";
 import { TicketService } from "@/lib/services/ticket.service";
 import { useChatStore } from "@/lib/store/use-chat-store";
-import { useLoggedUserStore } from "@/lib/store/use-logged-user-store";
 import { useTitle } from "@/lib/store/use-title-store";
 import { cn } from "@/lib/utils/cn";
+import { InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,7 +35,7 @@ import ChatSidebar, { ChatSidebarTab } from "./_chat-sidebar/chat-sidebar";
 import ChatWindow from "./_chat-window/chat-window";
 import NewChatModal from "./_new-chat-modal/new-chat-modal";
 
-const PAGE_SIZE = 30;
+type MessagesInfiniteData = InfiniteData<ChatMessagePage, number>;
 
 function upsertChatSummary(
   list: ChatSummary[],
@@ -41,98 +50,28 @@ function upsertChatSummary(
   });
 }
 
-type UnreadChatIdsByTab = Record<ChatSidebarTab, Set<string>>;
+function appendMessageToPages(
+  current: MessagesInfiniteData | undefined,
+  message: ChatMessage,
+): MessagesInfiniteData | undefined {
+  if (!current || !current.pages.length) return current;
 
-/**
- * Extracts the set of chat IDs that currently have unread messages.
- * @param list Chat summaries returned by the API.
- */
-function extractUnreadChatIds(list: ChatSummary[]): Set<string> {
-  return new Set(
-    list.filter((item) => item.unreadCount > 0).map((item) => item.id),
+  const alreadyExists = current.pages.some((page) =>
+    page.items.some((item) => item.id === message.id),
   );
-}
+  if (alreadyExists) return current;
 
-/**
- * Resolves which sidebar tab a chat summary belongs to.
- * @param chat Chat summary containing type and status.
- */
-function resolveChatTab(
-  chat: Pick<ChatSummary, "type" | "status">,
-): ChatSidebarTab | null {
-  if (chat.status === ChatStatusEnum.OPEN) return "active";
-
-  if (
-    chat.type === ChatTypeEnum.TICKET &&
-    chat.status === ChatStatusEnum.CLOSED
-  ) {
-    return "history";
-  }
-
-  return null;
-}
-
-/**
- * Removes a chat ID from both tab unread sets if present.
- * @param prev Current unread chat IDs grouped by tab.
- * @param chatId Identifier of the chat marked as read.
- */
-function removeUnreadChatId(
-  prev: UnreadChatIdsByTab,
-  chatId: string,
-): UnreadChatIdsByTab {
-  if (!prev.active.has(chatId) && !prev.history.has(chatId)) return prev;
-
-  const active = new Set(prev.active);
-  const history = new Set(prev.history);
-  active.delete(chatId);
-  history.delete(chatId);
-
-  return { active, history };
-}
-
-/**
- * Synchronizes a single chat's unread presence across the active and history tabs.
- * @param prev Current unread chat IDs grouped by tab.
- * @param chat Updated chat summary.
- */
-function syncChatUnreadState(
-  prev: UnreadChatIdsByTab,
-  chat: Pick<ChatSummary, "id" | "type" | "status" | "unreadCount">,
-): UnreadChatIdsByTab {
-  const cleaned = removeUnreadChatId(prev, chat.id);
-
-  if (chat.unreadCount <= 0) return cleaned;
-
-  const targetTab = resolveChatTab(chat);
-  if (!targetTab) return cleaned;
-
-  const nextTabSet = new Set(cleaned[targetTab]);
-  nextTabSet.add(chat.id);
-
+  const [firstPage, ...restPages] = current.pages;
   return {
-    ...cleaned,
-    [targetTab]: nextTabSet,
+    ...current,
+    pages: [
+      {
+        ...firstPage,
+        items: [...firstPage.items, message],
+      },
+      ...restPages,
+    ],
   };
-}
-
-/**
- * Moves an unread chat ID from the active tab to the history tab when closed.
- * @param prev Current unread chat IDs grouped by tab.
- * @param chatId Identifier of the closed chat.
- */
-function moveUnreadChatToHistory(
-  prev: UnreadChatIdsByTab,
-  chatId: string,
-): UnreadChatIdsByTab {
-  if (!prev.active.has(chatId)) return prev;
-
-  const active = new Set(prev.active);
-  const history = new Set(prev.history);
-  active.delete(chatId);
-  history.add(chatId);
-
-  return { active, history };
 }
 
 export default function Chat() {
@@ -140,53 +79,122 @@ export default function Chat() {
   const sharedT = useTranslations("shared");
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
   const { openModal } = useModal();
   const { status: wsStatus, send, subscribe } = useWebSocket();
 
-  const user = useLoggedUserStore((state) => state.user);
+  const user = useCurrentUser();
   const setTitle = useTitle((state) => state.setTitle);
   const setActiveChatId = useChatStore((state) => state.setActiveChatId);
-  const setUnreadChatsCount = useChatStore(
-    (state) => state.setUnreadChatsCount,
-  );
 
   const ticketService = useMemo(() => new TicketService(), []);
 
   const [tab, setTab] = useState<ChatSidebarTab>("active");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery] = useDebounce(searchQuery, 250);
-
-  const [chats, setChats] = useState<ChatSummary[]>([]);
-  const [unreadChatIdsByTab, setUnreadChatIdsByTab] =
-    useState<UnreadChatIdsByTab>(() => ({
-      active: new Set(),
-      history: new Set(),
-    }));
-  const [loadingChats, setLoadingChats] = useState(true);
   const [selectedChat, setSelectedChat] = useState<ChatSummary | null>(null);
-
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [loadingMessages, setLoadingMessages] = useState(false);
-  const [hasMoreMessages, setHasMoreMessages] = useState(false);
-  const [messagePage, setMessagePage] = useState(1);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [closingChat, setClosingChat] = useState(false);
 
   const selectedChatIdRef = useRef<string | null>(null);
-  const tabRef = useRef<ChatSidebarTab>(tab);
   const deepLinkHandledRef = useRef<string | null>(null);
-  const messagePageRef = useRef(1);
-  const hasMoreMessagesRef = useRef(false);
-  const loadingMoreRef = useRef(false);
+
+  const activeListFilters = useMemo(
+    () => ({
+      status: ChatStatusEnum.OPEN,
+      type: undefined,
+      query: tab === "active" ? debouncedQuery : "",
+    }),
+    [debouncedQuery, tab],
+  );
+
+  const historyListFilters = useMemo(
+    () => ({
+      status: ChatStatusEnum.CLOSED,
+      type: ChatTypeEnum.TICKET,
+      query: tab === "history" ? debouncedQuery : "",
+    }),
+    [debouncedQuery, tab],
+  );
+
+  const activeChatsQuery = useChatListQuery(activeListFilters, Boolean(user));
+  const historyChatsQuery = useChatListQuery(historyListFilters, Boolean(user));
+
+  // Unfiltered lists for accurate tab unread counts when a search query is active
+  const unfilteredActiveQuery = useChatListQuery(
+    { status: ChatStatusEnum.OPEN, type: undefined, query: "" },
+    Boolean(user),
+  );
+  const unfilteredHistoryQuery = useChatListQuery(
+    { status: ChatStatusEnum.CLOSED, type: ChatTypeEnum.TICKET, query: "" },
+    Boolean(user),
+  );
+
+  const currentListQuery =
+    tab === "history" ? historyChatsQuery : activeChatsQuery;
+  const chats = useMemo(
+    () => currentListQuery.data ?? [],
+    [currentListQuery.data],
+  );
+  const loadingChats = currentListQuery.isLoading;
+
+  const activeUnreadCount = useMemo(
+    () =>
+      (unfilteredActiveQuery.data ?? []).filter((item) => item.unreadCount > 0)
+        .length,
+    [unfilteredActiveQuery.data],
+  );
+
+  const historyUnreadCount = useMemo(
+    () =>
+      (unfilteredHistoryQuery.data ?? []).filter((item) => item.unreadCount > 0)
+        .length,
+    [unfilteredHistoryQuery.data],
+  );
+
+  const messagesQuery = useChatMessagesInfiniteQuery(selectedChat?.id ?? null);
+  const sendMessageMutation = useSendChatMessageMutation();
+  const markChatReadMutation = useMarkChatReadMutation();
+
+  const messages = useMemo(() => {
+    const pages = messagesQuery.data?.pages ?? [];
+    if (!pages.length) return [];
+
+    // Page 1 holds the newest messages; higher pages hold older messages.
+    const seen = new Set<string>();
+    const ordered: ChatMessage[] = [];
+
+    for (let i = pages.length - 1; i >= 0; i -= 1) {
+      for (const item of pages[i].items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          ordered.push(item);
+        }
+      }
+    }
+
+    return ordered;
+  }, [messagesQuery.data?.pages]);
+
+  const loadingMessages = messagesQuery.isLoading;
+  const hasMoreMessages = Boolean(messagesQuery.hasNextPage);
+  const loadingMore = messagesQuery.isFetchingNextPage;
+
+  useEffect(() => {
+    if (currentListQuery.isError) {
+      toast.error(t("error_loading_chats"));
+    }
+  }, [currentListQuery.isError, t]);
+
+  useEffect(() => {
+    if (messagesQuery.isError) {
+      toast.error(t("error_loading_messages"));
+    }
+  }, [messagesQuery.isError, t]);
 
   useEffect(() => {
     selectedChatIdRef.current = selectedChat?.id ?? null;
     setActiveChatId(selectedChat?.id ?? null);
   }, [selectedChat, setActiveChatId]);
-
-  useEffect(() => {
-    tabRef.current = tab;
-  }, [tab]);
 
   useEffect(() => {
     setTitle(t("chat"));
@@ -195,112 +203,69 @@ export default function Chat() {
     };
   }, [setTitle, setActiveChatId, t]);
 
+  const updateChatAcrossLists = useCallback(
+    (updater: (list: ChatSummary[]) => ChatSummary[]) => {
+      const queries = queryClient.getQueriesData<ChatSummary[]>({
+        queryKey: chatKeys.lists(),
+      });
+      queries.forEach(([key, list]) => {
+        if (!list) return;
+        queryClient.setQueryData<ChatSummary[]>(key, updater(list));
+      });
+    },
+    [queryClient],
+  );
+
+  const upsertActiveLists = useCallback(
+    (incoming: ChatSummary) => {
+      const queries = queryClient.getQueriesData<ChatSummary[]>({
+        queryKey: chatKeys.lists(),
+      });
+      queries.forEach(([key, list]) => {
+        const filters = key[2] as
+          | { status?: ChatStatusEnum; query?: string }
+          | undefined;
+        if (filters?.status !== ChatStatusEnum.OPEN || filters?.query) return;
+        queryClient.setQueryData<ChatSummary[]>(
+          key,
+          upsertChatSummary(list ?? [], incoming),
+        );
+      });
+    },
+    [queryClient],
+  );
+
   const markChatRead = useCallback(
     async (chatId: string) => {
-      setChats((prev) =>
-        prev.map((item) =>
+      updateChatAcrossLists((list) =>
+        list.map((item) =>
           item.id === chatId ? { ...item, unreadCount: 0 } : item,
         ),
       );
       setSelectedChat((prev) =>
         prev && prev.id === chatId ? { ...prev, unreadCount: 0 } : prev,
       );
-      setUnreadChatIdsByTab((prev) => removeUnreadChatId(prev, chatId));
 
       if (!send("chat.read", { chatId })) {
         try {
-          const unreadCount = await chatService.markAsRead(chatId);
-          setUnreadChatsCount(unreadCount);
+          await markChatReadMutation.mutateAsync(chatId);
         } catch {
           // Ignore transient read errors
         }
       }
     },
-    [send, setUnreadChatsCount],
+    [markChatReadMutation, send, updateChatAcrossLists],
   );
-
-  const loadChats = useCallback(
-    async (targetTab: ChatSidebarTab, query: string) => {
-      setLoadingChats(true);
-      try {
-        const list = await chatService.listChats({
-          status:
-            targetTab === "history"
-              ? ChatStatusEnum.CLOSED
-              : ChatStatusEnum.OPEN,
-          type: targetTab === "history" ? ChatTypeEnum.TICKET : undefined,
-          query,
-        });
-        setChats(list);
-
-        if (!query.trim()) {
-          setUnreadChatIdsByTab((prev) => ({
-            ...prev,
-            [targetTab]: extractUnreadChatIds(list),
-          }));
-        }
-      } catch {
-        toast.error(t("error_loading_chats"));
-      } finally {
-        setLoadingChats(false);
-      }
-    },
-    [t],
-  );
-
-  useEffect(() => {
-    loadChats(tab, debouncedQuery);
-  }, [tab, debouncedQuery, loadChats]);
-
-  // Seed history tab unread count on mount so users can see unread closed chats
-  useEffect(() => {
-    let cancelled = false;
-
-    chatService
-      .listChats({
-        status: ChatStatusEnum.CLOSED,
-        type: ChatTypeEnum.TICKET,
-      })
-      .then((list) => {
-        if (cancelled) return;
-
-        setUnreadChatIdsByTab((prev) => ({
-          ...prev,
-          history: extractUnreadChatIds(list),
-        }));
-      })
-      .catch(() => {
-        // Ignore transient errors; switching to the history tab will sync it
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const openChat = useCallback(
     async (chat: ChatSummary) => {
       setSelectedChat(chat);
-      setLoadingMessages(true);
-      setMessagePage(1);
-      messagePageRef.current = 1;
 
-      try {
-        const page = await chatService.listMessages(chat.id, 1, PAGE_SIZE);
-        setMessages(page.items);
-        setHasMoreMessages(page.hasMore);
-        hasMoreMessagesRef.current = page.hasMore;
-
-        if (chat.unreadCount > 0) {
-          await markChatRead(chat.id);
-        }
-      } catch {
-        toast.error(t("error_loading_messages"));
-      } finally {
-        setLoadingMessages(false);
+      if (chat.unreadCount > 0) {
+        await markChatRead(chat.id);
       }
     },
-    [markChatRead, t],
+    [markChatRead],
   );
 
   // Handle deep links: /chat?ticketId=... or /chat?directUserId=...
@@ -329,7 +294,11 @@ export default function Chat() {
             : "active";
 
         setTab(targetTab);
-        setChats((prev) => upsertChatSummary(prev, chat));
+        if (targetTab === "active") {
+          upsertActiveLists(chat);
+        } else {
+          void queryClient.invalidateQueries({ queryKey: chatKeys.lists() });
+        }
         await openChat(chat);
         router.replace("/chat");
       } catch {
@@ -337,40 +306,28 @@ export default function Chat() {
       }
     };
 
-    resolveDeepLink();
-  }, [searchParams, openChat, router, t]);
+    void resolveDeepLink();
+  }, [openChat, queryClient, router, searchParams, t, upsertActiveLists]);
 
-  // Subscribe to live WebSocket events
+  // Subscribe to live WebSocket events and sync directly with React Query cache
   useEffect(() => {
     const unsubCreated = subscribe("chat.created", (event) => {
-      setUnreadChatIdsByTab((prev) => syncChatUnreadState(prev, event.chat));
-
-      if (tabRef.current === "active") {
-        setChats((prev) => upsertChatSummary(prev, event.chat));
-      }
+      upsertActiveLists(event.chat);
     });
 
     const unsubMessage = subscribe("chat.message.created", (event) => {
       const isCurrentChat = selectedChatIdRef.current === event.chatId;
 
-      if (isCurrentChat) {
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === event.message.id)) return prev;
-          return [...prev, event.message];
-        });
-      }
+      queryClient.setQueryData<MessagesInfiniteData>(
+        chatKeys.messages(event.chatId),
+        (current) => appendMessageToPages(current, event.message),
+      );
 
       const summaryForList: ChatSummary = isCurrentChat
         ? { ...event.chat, unreadCount: 0 }
         : event.chat;
 
-      setUnreadChatIdsByTab((prev) =>
-        syncChatUnreadState(prev, summaryForList),
-      );
-
-      if (tabRef.current === "active") {
-        setChats((prev) => upsertChatSummary(prev, summaryForList));
-      }
+      upsertActiveLists(summaryForList);
 
       if (isCurrentChat) {
         setSelectedChat(summaryForList);
@@ -378,8 +335,8 @@ export default function Chat() {
     });
 
     const unsubRead = subscribe("chat.read.updated", (event) => {
-      setChats((prev) =>
-        prev.map((item) =>
+      updateChatAcrossLists((list) =>
+        list.map((item) =>
           item.id === event.chatId
             ? { ...item, unreadCount: 0, lastReadAt: event.lastReadAt }
             : item,
@@ -390,7 +347,6 @@ export default function Chat() {
           ? { ...prev, unreadCount: 0, lastReadAt: event.lastReadAt }
           : prev,
       );
-      setUnreadChatIdsByTab((prev) => removeUnreadChatId(prev, event.chatId));
     });
 
     const unsubClosed = subscribe("chat.closed", (event) => {
@@ -405,27 +361,48 @@ export default function Chat() {
         readOnlyReason: "CLOSED",
       });
 
-      if (selectedChatIdRef.current === event.chatId) {
-        setSelectedChat((prev) => (prev ? applyClosed(prev) : prev));
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === event.systemMessage.id)) return prev;
-          return [...prev, event.systemMessage];
-        });
-      }
-
-      setUnreadChatIdsByTab((prev) =>
-        moveUnreadChatToHistory(prev, event.chatId),
+      queryClient.setQueryData<MessagesInfiniteData>(
+        chatKeys.messages(event.chatId),
+        (current) => appendMessageToPages(current, event.systemMessage),
       );
 
-      if (tabRef.current === "active") {
-        setChats((prev) => prev.filter((item) => item.id !== event.chatId));
-      } else {
-        setChats((prev) =>
-          prev.map((item) =>
-            item.id === event.chatId ? applyClosed(item) : item,
-          ),
-        );
+      if (selectedChatIdRef.current === event.chatId) {
+        setSelectedChat((prev) => (prev ? applyClosed(prev) : prev));
       }
+
+      const queries = queryClient.getQueriesData<ChatSummary[]>({
+        queryKey: chatKeys.lists(),
+      });
+      let closedSummary: ChatSummary | null = null;
+
+      queries.forEach(([key, list]) => {
+        if (!list) return;
+        const filters = key[2] as { status?: ChatStatusEnum } | undefined;
+
+        if (filters?.status === ChatStatusEnum.OPEN) {
+          const found = list.find((item) => item.id === event.chatId);
+          if (found) closedSummary = applyClosed(found);
+          queryClient.setQueryData<ChatSummary[]>(
+            key,
+            list.filter((item) => item.id !== event.chatId),
+          );
+        } else if (filters?.status === ChatStatusEnum.CLOSED) {
+          const exists = list.some((item) => item.id === event.chatId);
+          if (exists) {
+            queryClient.setQueryData<ChatSummary[]>(
+              key,
+              list.map((item) =>
+                item.id === event.chatId ? applyClosed(item) : item,
+              ),
+            );
+          } else if (closedSummary) {
+            queryClient.setQueryData<ChatSummary[]>(
+              key,
+              upsertChatSummary(list, closedSummary),
+            );
+          }
+        }
+      });
     });
 
     const unsubError = subscribe("ws.error", (event) => {
@@ -441,37 +418,24 @@ export default function Chat() {
       unsubClosed();
       unsubError();
     };
-  }, [subscribe, t]);
+  }, [queryClient, subscribe, t, updateChatAcrossLists, upsertActiveLists]);
 
   const handleLoadMore = useCallback(async () => {
-    const chatId = selectedChatIdRef.current;
-    if (!chatId || loadingMoreRef.current || !hasMoreMessagesRef.current) {
+    if (
+      !selectedChatIdRef.current ||
+      messagesQuery.isFetchingNextPage ||
+      !messagesQuery.hasNextPage
+    ) {
       return null;
     }
 
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
-    try {
-      const nextPage = messagePageRef.current + 1;
-      const page = await chatService.listMessages(chatId, nextPage, PAGE_SIZE);
-      setMessages((prev) => {
-        const existingIds = new Set(prev.map((m) => m.id));
-        const older = page.items.filter((m) => !existingIds.has(m.id));
-        return [...older, ...prev];
-      });
-      messagePageRef.current = nextPage;
-      hasMoreMessagesRef.current = page.hasMore;
-      setHasMoreMessages(page.hasMore);
-      setMessagePage(nextPage);
-      return { items: page.items, hasMore: page.hasMore };
-    } catch {
-      toast.error(t("error_loading_messages"));
-      return null;
-    } finally {
-      loadingMoreRef.current = false;
-      setLoadingMore(false);
-    }
-  }, [t]);
+    const result = await messagesQuery.fetchNextPage();
+    const pages = result.data?.pages;
+    if (!pages?.length) return null;
+
+    const latestFetched = pages[pages.length - 1];
+    return { items: latestFetched.items, hasMore: latestFetched.hasMore };
+  }, [messagesQuery]);
 
   const handleSendMessage = async (payload: SendChatMessagePayload) => {
     if (!selectedChat) return;
@@ -489,9 +453,13 @@ export default function Chat() {
     }
 
     try {
-      const created = await chatService.sendMessage(selectedChat.id, payload);
-      setMessages((prev) =>
-        prev.some((m) => m.id === created.id) ? prev : [...prev, created],
+      const created = await sendMessageMutation.mutateAsync({
+        chatId: selectedChat.id,
+        payload,
+      });
+      queryClient.setQueryData<MessagesInfiniteData>(
+        chatKeys.messages(selectedChat.id),
+        (current) => appendMessageToPages(current, created),
       );
     } catch {
       toast.error(t("error_sending_message"));
@@ -518,6 +486,7 @@ export default function Chat() {
     setClosingChat(true);
     try {
       await ticketService.resolveTicket(selectedChat.ticketId);
+      void queryClient.invalidateQueries({ queryKey: ticketKeys.all });
       toast.success(t("support_ended_success"));
     } catch {
       toast.error(t("support_ended_error"));
@@ -531,7 +500,7 @@ export default function Chat() {
     if (!created) return;
 
     setTab("active");
-    setChats((prev) => upsertChatSummary(prev, created));
+    upsertActiveLists(created);
     await openChat(created);
   };
 
@@ -558,8 +527,8 @@ export default function Chat() {
             onSearchChange={setSearchQuery}
             canStartDirectChat={canStartDirectChat}
             onOpenNewChat={handleOpenNewChat}
-            activeUnreadCount={unreadChatIdsByTab.active.size}
-            historyUnreadCount={unreadChatIdsByTab.history.size}
+            activeUnreadCount={activeUnreadCount}
+            historyUnreadCount={historyUnreadCount}
           />
         </div>
 

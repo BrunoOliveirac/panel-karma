@@ -7,7 +7,7 @@ import "@testing-library/jest-dom";
 import { configure } from "@testing-library/dom";
 import {
   clearMockLoggedUser,
-  mockLoggedUser,
+  getMockLoggedUser,
   setMockLoggedUser,
 } from "@/lib/mocks/logged-user.mock";
 
@@ -40,53 +40,59 @@ jest.mock("next/image", () => ({
   },
 }));
 
-/**
- * Auth no longer reads `user` / `expiresAt` from cookies.
- * Components that call `useAuth` (e.g. InputCurrency) get a stable session mock.
- */
-jest.mock("@/lib/hooks/use-auth", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { mockLoggedUser: user } = require("@/lib/mocks/logged-user.mock");
-
-  return {
-    useAuth: jest.fn(() => ({
-      data: {
-        locale: "en",
-        user,
-      },
-      isLoading: false,
-      isError: false,
-      isSuccess: true,
-      sessionExpired: false,
-      acknowledgeSessionExpired: jest.fn(),
-      refetch: jest.fn(),
-    })),
-  };
-});
-
 function defaultUseAuth() {
+  const user = getMockLoggedUser();
   return {
-    data: {
-      locale: "en" as const,
-      user: mockLoggedUser,
-    },
+    data: user
+      ? {
+          locale: "en" as const,
+          user,
+        }
+      : undefined,
     isLoading: false,
     isError: false,
-    isSuccess: true,
-    sessionExpired: false,
-    acknowledgeSessionExpired: jest.fn(),
+    isSuccess: Boolean(user),
     refetch: jest.fn(),
   };
 }
 
+function defaultUseAuthSession() {
+  return {
+    ...defaultUseAuth(),
+    sessionExpired: false,
+    acknowledgeSessionExpired: jest.fn(),
+  };
+}
+
+/**
+ * Auth reads from React Query cache (`["auth"]`).
+ * Components that call `useAuth`, `useCurrentUser`, or `useAuthSession`
+ * get a stable session mock backed by `setMockLoggedUser` / `clearMockLoggedUser`.
+ */
+jest.mock("@/lib/hooks/use-auth", () => ({
+  useAuth: jest.fn(() => defaultUseAuth()),
+  useCurrentUser: jest.fn(() => getMockLoggedUser()),
+  useAuthSession: jest.fn(() => defaultUseAuthSession()),
+}));
+
 beforeEach(() => {
   setMockLoggedUser();
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { useAuth } = require("@/lib/hooks/use-auth");
+  const authMock = require("@/lib/hooks/use-auth");
 
-  if (typeof useAuth.mockReset === "function") {
-    useAuth.mockReset();
-    useAuth.mockImplementation(() => defaultUseAuth());
+  if (typeof authMock.useAuth?.mockReset === "function") {
+    authMock.useAuth.mockReset();
+    authMock.useAuth.mockImplementation(() => defaultUseAuth());
+  }
+
+  if (typeof authMock.useCurrentUser?.mockReset === "function") {
+    authMock.useCurrentUser.mockReset();
+    authMock.useCurrentUser.mockImplementation(() => getMockLoggedUser());
+  }
+
+  if (typeof authMock.useAuthSession?.mockReset === "function") {
+    authMock.useAuthSession.mockReset();
+    authMock.useAuthSession.mockImplementation(() => defaultUseAuthSession());
   }
 });
 

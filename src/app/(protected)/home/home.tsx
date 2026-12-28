@@ -11,12 +11,22 @@ import {
   ticketChangesFilteredSet,
   updateListedTicket,
 } from "@/lib/helpers/merge-ticket";
+import { useCurrentUser } from "@/lib/hooks/use-auth";
 import { useTicketStream } from "@/lib/hooks/use-ticket-stream";
-import { Ticket, TicketCounts, TicketStreamEvent } from "@/lib/models/ticket";
-import { TicketService } from "@/lib/services/ticket.service";
-import { useLoggedUserStore } from "@/lib/store/use-logged-user-store";
+import {
+  TicketCounts,
+  TicketListParams,
+  TicketListResponse,
+  TicketStreamEvent,
+} from "@/lib/models/ticket";
+import { ticketKeys } from "@/lib/queries/query-keys";
+import {
+  useTicketCountsQuery,
+  useTicketsListQuery,
+} from "@/lib/queries/tickets.queries";
 import { useTitle } from "@/lib/store/use-title-store";
 import { browserTimeZone } from "@/lib/utils/calendar-day";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
@@ -34,9 +44,10 @@ const emptyCounts: TicketCounts = {
 
 export default function Home() {
   const t = useTranslations("home");
+  const sharedT = useTranslations("shared");
+  const queryClient = useQueryClient();
   const setTitle = useTitle((state) => state.setTitle);
-  const user = useLoggedUserStore((state) => state.user);
-  const ticketService = useMemo(() => new TicketService(), []);
+  const user = useCurrentUser();
   const { subscribeToTicket, subscribeToResync } = useTicketStream();
 
   const [page, setPage] = useState(1);
@@ -44,31 +55,43 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [endDate, setEndDate] = useState("");
   const [startDate, setStartDate] = useState("");
-  const [totalPages, setTotalPages] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const boot = useRef({ counts: false, list: false });
-  const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [counts, setCounts] = useState<TicketCounts>(emptyCounts);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
   const [status, setStatus] = useState<TicketStatusEnum | null>(() =>
-    useLoggedUserStore.getState().user?.type === UserTypeEnum.SUPPORT
-      ? TicketStatusEnum.OPEN
-      : null,
+    user?.type === UserTypeEnum.SUPPORT ? TicketStatusEnum.OPEN : null,
   );
 
-  const booted = useRef(false);
-  const listRequestRef = useRef(0);
-  const countsRequestRef = useRef(0);
-  const ticketsRef = useRef<Ticket[]>([]);
-  const queueRef = useRef<TicketStreamEvent[]>([]);
+  const listParams: TicketListParams = useMemo(
+    () => ({
+      page,
+      query,
+      status,
+      pageSize: 5,
+      endDate: endDate || undefined,
+      startDate: startDate || undefined,
+      timeZone: startDate || endDate ? browserTimeZone() : undefined,
+    }),
+    [endDate, page, query, startDate, status],
+  );
 
+  const { data: counts = emptyCounts, isSuccess: countsLoaded } =
+    useTicketCountsQuery(Boolean(user));
+  const {
+    data: listData,
+    isLoading,
+    isSuccess: listLoaded,
+  } = useTicketsListQuery(listParams, Boolean(user));
+
+  const bootedRef = useRef(false);
+  const queueRef = useRef<TicketStreamEvent[]>([]);
   const applyEventRef = useRef<(event: TicketStreamEvent) => void>(
     () => undefined,
   );
 
+  const tickets = useMemo(() => listData?.items ?? [], [listData?.items]);
+  const totalPages = listData?.totalPages ?? 0;
+
   const isSupport = user?.type === UserTypeEnum.SUPPORT;
-  const sharedT = useTranslations("shared");
   const selectedTicketIds = useMemo(() => [...selectedIds], [selectedIds]);
 
   const pageSelection = useMemo(() => {
@@ -122,89 +145,23 @@ export default function Home() {
     setQuery(value.trim());
   }, 300);
 
-  const flushQueue = useCallback(() => {
-    if (!boot.current.counts || !boot.current.list || booted.current) return;
-
-    booted.current = true;
-    queueRef.current.splice(0).forEach((event) => applyEventRef.current(event));
-  }, []);
-
-  const loadCounts = useCallback(async () => {
-    if (!user) return;
-
-    const requestId = ++countsRequestRef.current;
-
-    try {
-      const next = await ticketService.countTickets();
-      if (requestId !== countsRequestRef.current) return;
-      setCounts(next);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      if (requestId === countsRequestRef.current) {
-        boot.current.counts = true;
-        flushQueue();
-      }
-    }
-  }, [flushQueue, ticketService, user]);
-
-  const loadList = useCallback(async () => {
-    if (!user) return;
-
-    const requestId = ++listRequestRef.current;
-    setIsLoading(true);
-
-    try {
-      const response = await ticketService.listTickets({
-        page,
-        query,
-        status,
-        pageSize: 5,
-        endDate: endDate || undefined,
-        startDate: startDate || undefined,
-        timeZone: startDate || endDate ? browserTimeZone() : undefined,
-      });
-
-      if (requestId !== listRequestRef.current) return;
-
-      ticketsRef.current = response.items;
-      setTickets(response.items);
-      setTotalPages(response.totalPages);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      if (requestId === listRequestRef.current) {
-        setIsLoading(false);
-        boot.current.list = true;
-        flushQueue();
-      }
-    }
-  }, [
-    endDate,
-    flushQueue,
-    page,
-    query,
-    startDate,
-    status,
-    ticketService,
-    user,
-  ]);
-
   const applyEvent = useCallback(
     (event: TicketStreamEvent) => {
       if (!user) return;
 
-      const listed = ticketsRef.current.find(
-        (item) => item.id === event.ticket.id,
-      );
+      const currentListKey = ticketKeys.list(listParams);
+      const currentList =
+        queryClient.getQueryData<TicketListResponse>(currentListKey);
+      const currentTickets = currentList?.items ?? [];
+      const listed = currentTickets.find((item) => item.id === event.ticket.id);
 
       if (shouldIgnoreTicketEvent(event.ticket, listed)) return;
 
       const previous = resolvePreviousStatus(event.previousStatus, listed);
 
-      setCounts((current) =>
+      queryClient.setQueryData<TicketCounts>(ticketKeys.counts(), (current) =>
         applyTicketCountDelta(
-          current,
+          current ?? emptyCounts,
           user.type,
           user.id,
           previous,
@@ -214,7 +171,7 @@ export default function Home() {
 
       if (
         ticketChangesFilteredSet(
-          ticketsRef.current,
+          currentTickets,
           event.ticket,
           user.type,
           user.id,
@@ -225,12 +182,12 @@ export default function Home() {
           browserTimeZone(),
         )
       ) {
-        loadList();
+        void queryClient.invalidateQueries({ queryKey: ticketKeys.lists() });
         return;
       }
 
       const nextTickets = updateListedTicket(
-        ticketsRef.current,
+        currentTickets,
         event.ticket,
         user.type,
         user.id,
@@ -238,13 +195,23 @@ export default function Home() {
         query,
       );
 
-      ticketsRef.current = nextTickets;
-      setTickets(nextTickets);
+      queryClient.setQueryData<TicketListResponse>(currentListKey, (current) =>
+        current ? { ...current, items: nextTickets } : current,
+      );
     },
-    [endDate, loadList, query, startDate, status, user],
+    [endDate, listParams, query, queryClient, startDate, status, user],
   );
 
-  applyEventRef.current = applyEvent;
+  useEffect(() => {
+    applyEventRef.current = applyEvent;
+  }, [applyEvent]);
+
+  useEffect(() => {
+    if (!countsLoaded || !listLoaded || bootedRef.current) return;
+
+    bootedRef.current = true;
+    queueRef.current.splice(0).forEach((event) => applyEventRef.current(event));
+  }, [countsLoaded, listLoaded]);
 
   useEffect(() => {
     document.title = `${t("home")} | Karma`;
@@ -252,16 +219,8 @@ export default function Home() {
   }, [setTitle, t]);
 
   useEffect(() => {
-    loadCounts();
-  }, [loadCounts]);
-
-  useEffect(() => {
-    loadList();
-  }, [loadList]);
-
-  useEffect(() => {
     return subscribeToTicket((event) => {
-      if (!booted.current) {
+      if (!bootedRef.current) {
         queueRef.current.push(event);
         return;
       }
@@ -272,10 +231,9 @@ export default function Home() {
 
   useEffect(() => {
     return subscribeToResync(() => {
-      loadCounts();
-      loadList();
+      void queryClient.invalidateQueries({ queryKey: ticketKeys.all });
     });
-  }, [loadCounts, loadList, subscribeToResync]);
+  }, [queryClient, subscribeToResync]);
 
   if (!user) return null;
 

@@ -1,7 +1,8 @@
 import { TicketStatusEnum } from "@/lib/enums/ticket-status.enum";
 import { UserTypeEnum } from "@/lib/enums/user-type.enum";
 import { Ticket } from "@/lib/models/ticket";
-import { render, screen } from "@testing-library/react";
+import { renderWithProviders as render } from "@/lib/mocks/render-with-providers.mock";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";

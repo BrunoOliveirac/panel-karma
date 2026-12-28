@@ -8,10 +8,10 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { Spinner } from "@/components/ui/spinner";
 import { SpinnerButton } from "@/components/ui/spinner-button";
 import { Support } from "@/lib/models/support";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
+import { useUpsertSupportMutation } from "@/lib/queries/supports.queries";
 import { SupportService } from "@/lib/services/support.service";
 import {
   UpsertSupportForm,
@@ -34,11 +34,12 @@ export default function UpsertSupport({
   const t = useTranslations("upsert_support");
   const registerT = useTranslations("register");
   const validationT = useTranslations("validation");
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [validating, setValidating] = useState(false);
   const [seePassword, setSeePassword] = useState(false);
   const [seeConfirmPassword, setSeeConfirmPassword] = useState(false);
   const supportService = useMemo(() => new SupportService(), []);
+  const upsertMutation = useUpsertSupportMutation();
+  const submitting = validating || upsertMutation.isPending;
 
   const {
     control,
@@ -65,8 +66,6 @@ export default function UpsertSupport({
       setValue("name", support.name);
       setValue("email", support.email);
     }
-
-    setLoading(false);
   }, [support, setValue]);
 
   const validateEmail = async (email: string): Promise<boolean> => {
@@ -99,7 +98,7 @@ export default function UpsertSupport({
 
   const onSubmit = async (data: UpsertSupportForm) => {
     try {
-      setSubmitting(true);
+      setValidating(true);
       const emailIsValid = await validateEmail(data.email);
       if (!emailIsValid) return;
 
@@ -114,7 +113,7 @@ export default function UpsertSupport({
         payload.password = data.password;
       }
 
-      const supportId = await supportService.upsertSupport(payload);
+      const supportId = await upsertMutation.mutateAsync(payload);
       const newSupport = {
         ...support,
         ...payload,
@@ -128,17 +127,9 @@ export default function UpsertSupport({
       console.error(error);
       toast.error(t(`could_not_${support ? "update" : "create"}`));
     } finally {
-      setSubmitting(false);
+      setValidating(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="flex justify-center">
-        <Spinner />
-      </div>
-    );
-  }
 
   return (
     <section data-slot="upsert-support-modal">

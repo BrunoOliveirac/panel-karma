@@ -4,8 +4,8 @@ import { ChatStatusEnum } from "../enums/chat-status.enum";
 import { ChatTypeEnum } from "../enums/chat-type.enum";
 import { UserTypeEnum } from "../enums/user-type.enum";
 import { Notification } from "../models/notification";
+import { setMockLoggedUser } from "../mocks/logged-user.mock";
 import { useChatStore } from "../store/use-chat-store";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
 import { ChatMessageCreatedEvent } from "../ws/ws-types";
 import { useDesktopNotifications } from "./use-desktop-notifications";
 import { StreamNotificationPayload } from "./use-notification-stream";
@@ -154,7 +154,7 @@ describe("useDesktopNotifications", () => {
     jest.clearAllMocks();
     streamHandler = null;
     chatMessageHandler = null;
-    useLoggedUserStore.getState().setUser(baseUser);
+    setMockLoggedUser(baseUser);
     useChatStore.getState().reset();
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
@@ -173,10 +173,11 @@ describe("useDesktopNotifications", () => {
     act(() => {
       streamHandler?.({
         notification: sampleNotification,
-        latestPromise: Promise.resolve({
-          notifications: [sampleNotification],
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications: [sampleNotification],
+            hasUnreadNotifications: true,
+          }),
       });
     });
 
@@ -201,10 +202,11 @@ describe("useDesktopNotifications", () => {
     act(() => {
       streamHandler?.({
         notification: null,
-        latestPromise: Promise.resolve({
-          notifications: [sampleNotification],
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications: [sampleNotification],
+            hasUnreadNotifications: true,
+          }),
       });
     });
 
@@ -295,7 +297,7 @@ describe("useDesktopNotifications", () => {
   });
 
   it("does not subscribe for ADMIN users", () => {
-    useLoggedUserStore.getState().setUser({
+    setMockLoggedUser({
       ...baseUser,
       type: UserTypeEnum.ADMIN,
     });
@@ -312,17 +314,19 @@ describe("useDesktopNotifications", () => {
     act(() => {
       streamHandler?.({
         notification: sampleNotification,
-        latestPromise: Promise.resolve({
-          notifications: [sampleNotification],
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications: [sampleNotification],
+            hasUnreadNotifications: true,
+          }),
       });
       streamHandler?.({
         notification: sampleNotification,
-        latestPromise: Promise.resolve({
-          notifications: [sampleNotification],
-          hasUnreadNotifications: true,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications: [sampleNotification],
+            hasUnreadNotifications: true,
+          }),
       });
     });
 
@@ -331,10 +335,13 @@ describe("useDesktopNotifications", () => {
     act(() => {
       streamHandler?.({
         notification: null,
-        latestPromise: Promise.resolve({
-          notifications: [{ ...sampleNotification, id: "notif-read", read: true }],
-          hasUnreadNotifications: false,
-        }),
+        fetchLatest: () =>
+          Promise.resolve({
+            notifications: [
+              { ...sampleNotification, id: "notif-read", read: true },
+            ],
+            hasUnreadNotifications: false,
+          }),
       });
     });
 
@@ -401,7 +408,7 @@ describe("useDesktopNotifications", () => {
   it.each([UserTypeEnum.USER, UserTypeEnum.MEMBER, UserTypeEnum.SUPPORT])(
     "subscribes to SSE and chat events for %s users",
     (userType) => {
-      useLoggedUserStore.getState().setUser({
+      setMockLoggedUser({
         ...baseUser,
         type: userType,
       });

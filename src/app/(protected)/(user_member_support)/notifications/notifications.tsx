@@ -14,11 +14,18 @@ import {
   NotificationCounts,
   NotificationStatus,
 } from "@/lib/models/notification";
-import { NotificationService } from "@/lib/services/notification.service";
+import {
+  useDeleteNotificationMutation,
+  useMarkAllNotificationsAsReadMutation,
+  useMarkNotificationAsReadMutation,
+  useNotificationsInfiniteQuery,
+} from "@/lib/queries/notifications.queries";
+import { notificationKeys } from "@/lib/queries/query-keys";
 import { useTitle } from "@/lib/store/use-title-store";
 import { cn } from "@/lib/utils/cn";
 import { groupByDate } from "@/lib/utils/group-by-date";
 import { richIntl } from "@/lib/utils/rich-intl";
+import { useQueryClient } from "@tanstack/react-query";
 import { parseISO } from "date-fns";
 import {
   Bell,
@@ -35,7 +42,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 
@@ -62,40 +69,58 @@ export default function Notifications() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const t = useTranslations("notifications");
+  const queryClient = useQueryClient();
   const [selectedTab, setSelectedTab] = useState<NotificationStatus>("all");
   const setTitle = useTitle((state) => state.setTitle);
-  const notificationService = useMemo(() => new NotificationService(), []);
 
   const { refreshNotifications, subscribeToStreamNotification } =
     useNotificationStream();
 
-  const [items, setItems] = useState<Notification[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [counts, setCounts] = useState<NotificationCounts>(emptyCounts);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const {
+    data,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useNotificationsInfiniteQuery(query, selectedTab);
+
   const [pendingNotifications, setPendingNotifications] = useState<
     Notification[]
   >([]);
 
+  const items = useMemo(() => {
+    const pages = data?.pages ?? [];
+    const seen = new Set<string>();
+    const merged: Notification[] = [];
+
+    for (const page of pages) {
+      for (const item of page.notifications) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+    }
+
+    return merged;
+  }, [data?.pages]);
+
+  const counts = data?.pages[data.pages.length - 1]?.counts ?? emptyCounts;
+  const hasMore = Boolean(hasNextPage);
+
   const itemsRef = useRef(items);
   const queryRef = useRef(query);
-  const requestIdRef = useRef(0);
 
   const debouncedSetQuery = useDebouncedCallback((value: string) => {
     const trimmed = value.trim();
     if (trimmed === queryRef.current) return;
 
     queryRef.current = trimmed;
-    setIsLoading(true);
     setQuery(trimmed);
   }, 300);
 
   const handleSelectTab = (tab: NotificationStatus) => {
     if (tab === selectedTab) return;
-
-    setIsLoading(true);
     setSelectedTab(tab);
   };
 
@@ -107,83 +132,8 @@ export default function Notifications() {
     setTitle(t("notification_center"));
   }, [setTitle, t]);
 
-  const fetchList = useCallback(
-    async (nextPage: number, mode: "replace" | "append") => {
-      const requestId = ++requestIdRef.current;
-
-      try {
-        const response = await notificationService.getNotifications({
-          page: nextPage,
-          query,
-          status: selectedTab,
-        });
-
-        if (requestId !== requestIdRef.current) return;
-
-        setItems((current) => {
-          if (mode === "append") {
-            const knownIds = new Set(current.map((item) => item.id));
-            return [
-              ...current,
-              ...response.notifications.filter(
-                (item) => !knownIds.has(item.id),
-              ),
-            ];
-          }
-
-          return response.notifications;
-        });
-        setHasMore(response.hasMore);
-        setCounts(response.counts);
-        setPage(nextPage);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        if (requestId === requestIdRef.current) {
-          setIsLoading(false);
-          setIsLoadingMore(false);
-        }
-      }
-    },
-    [notificationService, query, selectedTab],
-  );
-
   useEffect(() => {
-    let active = true;
-    const requestId = ++requestIdRef.current;
-
-    notificationService
-      .getNotifications({
-        page: 1,
-        query,
-        status: selectedTab,
-      })
-      .then((response) => {
-        if (!active || requestId !== requestIdRef.current) return;
-
-        setItems(response.notifications);
-        setHasMore(response.hasMore);
-        setCounts(response.counts);
-        setPage(1);
-      })
-      .catch((error) => {
-        if (!active) return;
-        console.error(error);
-      })
-      .finally(() => {
-        if (!active || requestId !== requestIdRef.current) return;
-
-        setIsLoading(false);
-        setIsLoadingMore(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [notificationService, query, selectedTab]);
-
-  useEffect(() => {
-    return subscribeToStreamNotification(({ notification, latestPromise }) => {
+    return subscribeToStreamNotification(({ notification, fetchLatest }) => {
       if (notification) {
         setPendingNotifications((current) =>
           current.some((item) => item.id === notification.id)
@@ -193,22 +143,24 @@ export default function Notifications() {
         return;
       }
 
-      latestPromise.then((latest) => {
-        const knownIds = new Set(itemsRef.current.map((item) => item.id));
-        const incoming = latest.notifications.filter(
-          (item) => !knownIds.has(item.id),
-        );
+      fetchLatest()
+        .then((latest) => {
+          const knownIds = new Set(itemsRef.current.map((item) => item.id));
+          const incoming = latest.notifications.filter(
+            (item) => !knownIds.has(item.id),
+          );
 
-        if (!incoming.length) return;
+          if (!incoming.length) return;
 
-        setPendingNotifications((current) => {
-          const currentIds = new Set(current.map((item) => item.id));
-          return [
-            ...current,
-            ...incoming.filter((item) => !currentIds.has(item.id)),
-          ];
-        });
-      });
+          setPendingNotifications((current) => {
+            const currentIds = new Set(current.map((item) => item.id));
+            return [
+              ...current,
+              ...incoming.filter((item) => !currentIds.has(item.id)),
+            ];
+          });
+        })
+        .catch(() => undefined);
     });
   }, [subscribeToStreamNotification]);
 
@@ -221,67 +173,12 @@ export default function Notifications() {
   );
 
   /**
-   * Fetch the first page with the current filters and drop the pending SSE banner.
+   * Invalidate notification lists and drop the pending SSE banner.
    */
   const reloadList = () => {
     setPendingNotifications([]);
-    setIsLoading(true);
     refreshNotifications();
-    void fetchList(1, "replace");
-  };
-
-  /**
-   * Mark a notification as read locally and keep tab counts in sync.
-   */
-  const applyLocalRead = (notificationId: string) => {
-    const target = items.find((item) => item.id === notificationId);
-    if (!target || target.read) return;
-
-    setItems((current) => {
-      if (selectedTab === "unread") {
-        return current.filter((item) => item.id !== notificationId);
-      }
-
-      return current.map((item) =>
-        item.id === notificationId ? { ...item, read: true } : item,
-      );
-    });
-    setCounts((current) => ({
-      ...current,
-      unread: Math.max(0, current.unread - 1),
-      read: current.read + 1,
-    }));
-  };
-
-  /**
-   * Mark every loaded notification as read and reset unread counts.
-   */
-  const applyLocalReadAll = () => {
-    setItems((current) =>
-      selectedTab === "unread"
-        ? []
-        : current.map((item) => ({ ...item, read: true })),
-    );
-    setCounts((current) => ({
-      all: current.all,
-      unread: 0,
-      read: current.all,
-    }));
-  };
-
-  /**
-   * Remove a notification from the list and adjust tab counts.
-   */
-  const applyLocalDelete = (notificationId: string) => {
-    const target = items.find((item) => item.id === notificationId);
-    if (!target) return;
-
-    setItems((current) => current.filter((item) => item.id !== notificationId));
-    setCounts((current) => ({
-      all: Math.max(0, current.all - 1),
-      unread: target.read ? current.unread : Math.max(0, current.unread - 1),
-      read: target.read ? Math.max(0, current.read - 1) : current.read,
-    }));
+    void queryClient.invalidateQueries({ queryKey: notificationKeys.lists() });
   };
 
   return (
@@ -342,27 +239,23 @@ export default function Notifications() {
               counts={counts}
               selectedTab={selectedTab}
               onSelectTab={handleSelectTab}
-              onReadAll={applyLocalReadAll}
             />
           </div>
         </aside>
 
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          {isLoading && !isLoadingMore ? (
+          {isLoading && !isFetchingNextPage ? (
             <div className="flex justify-center">
               <Spinner />
             </div>
           ) : (
             <NotificationContent
               hasMore={hasMore}
-              isLoadingMore={isLoadingMore}
+              isLoadingMore={isFetchingNextPage}
               notifications={items}
-              onDelete={applyLocalDelete}
               onLoadMore={() => {
-                setIsLoadingMore(true);
-                void fetchList(page + 1, "append");
+                void fetchNextPage();
               }}
-              onMarkAsRead={applyLocalRead}
             />
           )}
         </div>
@@ -375,17 +268,14 @@ function NotificationSidebar({
   counts,
   selectedTab,
   onSelectTab,
-  onReadAll,
 }: {
   counts: NotificationCounts;
   selectedTab: NotificationStatus;
   onSelectTab: (tabId: NotificationStatus) => void;
-  onReadAll: () => void;
 }) {
   const t = useTranslations("notifications");
   const sharedT = useTranslations("shared");
-  const notificationService = useMemo(() => new NotificationService(), []);
-  const { markAllNotificationsReadLocally } = useNotificationStream();
+  const markAllMutation = useMarkAllNotificationsAsReadMutation();
   const hasUnreadNotifications = counts.unread > 0;
 
   /**
@@ -393,9 +283,7 @@ function NotificationSidebar({
    */
   const markAllNotificationsAsRead = async () => {
     try {
-      await notificationService.markAllNotificationsAsRead();
-      markAllNotificationsReadLocally();
-      onReadAll();
+      await markAllMutation.mutateAsync();
       toast.success(t("notification_marked_all_as_read"));
     } catch (error) {
       console.error(error);
@@ -497,37 +385,26 @@ function NotificationContent({
   hasMore,
   isLoadingMore,
   notifications,
-  onDelete,
   onLoadMore,
-  onMarkAsRead,
 }: {
   hasMore: boolean;
   isLoadingMore: boolean;
   notifications: Notification[];
-  onDelete: (notificationId: string) => void;
   onLoadMore: () => void;
-  onMarkAsRead: (notificationId: string) => void;
 }) {
   const t = useTranslations("notifications");
   const format = useFormatter();
-  const notificationService = useMemo(() => new NotificationService(), []);
-  const { markNotificationReadLocally, refreshNotifications } =
-    useNotificationStream();
+  const markAsReadMutation = useMarkNotificationAsReadMutation();
+  const deleteMutation = useDeleteNotificationMutation();
 
   const groupedNotifications = useMemo(
     () => groupByDate(notifications),
     [notifications],
   );
 
-  /**
-   * Mark a notification as read.
-   * @param notificationId - The ID of the notification to mark as read.
-   */
   const markNotificationAsRead = async (notificationId: string) => {
     try {
-      await notificationService.markNotificationAsRead(notificationId);
-      markNotificationReadLocally(notificationId);
-      onMarkAsRead(notificationId);
+      await markAsReadMutation.mutateAsync(notificationId);
       toast.success(t("notification_marked_as_read"));
     } catch (error) {
       console.error(error);
@@ -535,15 +412,9 @@ function NotificationContent({
     }
   };
 
-  /**
-   * Delete a notification.
-   * @param notificationId - The ID of the notification to delete.
-   */
   const deleteNotification = async (notificationId: string) => {
     try {
-      await notificationService.deleteNotification(notificationId);
-      onDelete(notificationId);
-      refreshNotifications();
+      await deleteMutation.mutateAsync(notificationId);
       toast.success(t("notification_deleted"));
     } catch (error) {
       console.error(error);

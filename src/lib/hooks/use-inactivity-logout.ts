@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
+import { runSessionCleanups } from "../client/session";
 
 export function useInactivityLogout(hours = 3) {
   const router = useRouter();
@@ -22,7 +22,7 @@ export function useInactivityLogout(hours = 3) {
         // Best-effort server logout; clear client state regardless.
       }
 
-      useLoggedUserStore.setState({ user: null });
+      runSessionCleanups();
       queryClient.clear();
       router.replace("/login");
     };

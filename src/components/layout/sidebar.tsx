@@ -3,7 +3,7 @@ import { useLocale } from "@/lib/hooks/use-locale";
 import { useLogout } from "@/lib/hooks/use-logout";
 import { SidebarItemMock } from "@/lib/mocks/sidebar-item.mock";
 import { useModal } from "@/lib/providers/modal-provider";
-import { useChatStore } from "@/lib/store/use-chat-store";
+import { useUnreadChatsCountQuery } from "@/lib/queries/chat.queries";
 import { LocaleOptions, LocaleType } from "@/lib/types/locale-type";
 import { cn } from "@/lib/utils/cn";
 import Cookies from "js-cookie";
@@ -29,7 +29,9 @@ export default function Sidebar() {
   const t = useTranslations("sidebar");
   const { changeLocale } = useLocale();
   const sidebarItems = new SidebarItemMock().get(data!.user!.type);
-  const unreadChatsCount = useChatStore((state) => state.unreadChatsCount);
+  const { data: unreadChatsCount = 0 } = useUnreadChatsCountQuery(
+    Boolean(data?.user && data.user.type !== UserTypeEnum.ADMIN),
+  );
   const [selectedLocale, setSelectedLocale] = useState(data?.locale);
 
   /**

@@ -24,11 +24,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Client } from "@/lib/models/client";
 import { Project } from "@/lib/models/project";
 import { useModal } from "@/lib/providers/modal-provider";
-import { ClientService } from "@/lib/services/client.service";
-import { ProjectService } from "@/lib/services/project.service";
+import { useClientsQuery } from "@/lib/queries/clients.queries";
+import {
+  useDeleteProjectMutation,
+  useProjectsQuery,
+  useToggleProjectActiveMutation,
+} from "@/lib/queries/projects.queries";
 import { useTitle } from "@/lib/store/use-title-store";
 import { Lock, Pencil, Search, Trash, Unlock } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
@@ -64,21 +67,23 @@ export default function ListProjects() {
   const router = useRouter();
   const format = useFormatter();
   const { openModal } = useModal();
-  const isFirstLoad = useRef(true);
+  const handledDeepLinkRef = useRef<string | null>(null);
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
   const sharedT = useTranslations("shared");
   const t = useTranslations("list_projects");
-  const [loading, setLoading] = useState(false);
   const setTitle = useTitle((state) => state.setTitle);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [mainProjects, setMainProjects] = useState<Project[]>([]);
   const [selectedClientId, setSelectedClientId] = useState<string>("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
-  const clientService = useMemo(() => new ClientService(), []);
-  const projectService = useMemo(() => new ProjectService(), []);
+  const { data: mainProjects = [], isLoading: loadingProjects } =
+    useProjectsQuery();
+  const { data: clients = [], isLoading: loadingClients } = useClientsQuery();
+  const loading = loadingProjects || loadingClients;
+
+  const toggleActiveMutation = useToggleProjectActiveMutation();
+  const deleteProjectMutation = useDeleteProjectMutation();
 
   const clientFilterField = useMemo(
     () => ({
@@ -186,79 +191,39 @@ export default function ListProjects() {
    * @param project The project to edit.
    */
   const openUpsertProjectModal = useCallback(
-    async (project?: Project): Promise<void> => {
-      if (project && !isFirstLoad.current) {
+    async (project?: Project, skipPushParam = false): Promise<void> => {
+      if (project && !skipPushParam) {
         const params = new URLSearchParams(searchParams.toString());
         params.set("project", project.id);
         router.push(`?${params.toString()}`);
       }
 
-      const newProject = (await openModal(UpsertProject, {
+      await openModal(UpsertProject, {
         project,
-      })) as unknown as Project;
+      });
 
       const newParams = new URLSearchParams(searchParams.toString());
       newParams.delete("project");
       router.push(`?${newParams.toString()}`);
-
-      if (!newProject) return;
-
-      if (project) {
-        const index = mainProjects.findIndex((p) => p.id === project.id);
-        if (index < 0) return;
-
-        setMainProjects((projects) => {
-          const newProjects = [...projects];
-          newProjects[index] = newProject;
-          return newProjects;
-        });
-      } else {
-        setMainProjects(
-          [newProject, ...mainProjects].sort((prev, next) =>
-            prev.name.localeCompare(next.name),
-          ),
-        );
-      }
     },
-    [mainProjects, openModal, router, searchParams],
+    [openModal, router, searchParams],
   );
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        setTitle(t("project_list"));
-        const [projects, loadedClients] = await Promise.all([
-          projectService.getAllProjects(),
-          clientService.getAllClients(),
-        ]);
-        setMainProjects(projects);
-        setClients(loadedClients);
-        const project = searchParams.get("project");
+    setTitle(t("project_list"));
+  }, [setTitle, t]);
 
-        if (project) {
-          const projectIndex = projects.findIndex((p) => p.id === project);
-          openUpsertProjectModal(projects[projectIndex]);
-        }
+  useEffect(() => {
+    const projectId = searchParams.get("project");
+    if (!projectId || !mainProjects.length) return;
+    if (handledDeepLinkRef.current === projectId) return;
 
-        isFirstLoad.current = false;
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    }
+    const target = mainProjects.find((p) => p.id === projectId);
+    if (!target) return;
 
-    if (!isFirstLoad.current) return;
-    loadData();
-  }, [
-    projectService,
-    clientService,
-    openUpsertProjectModal,
-    searchParams,
-    setTitle,
-    t,
-  ]);
+    handledDeepLinkRef.current = projectId;
+    void openUpsertProjectModal(target, true);
+  }, [mainProjects, openUpsertProjectModal, searchParams]);
 
   /**
    * Toggle the status of a project.
@@ -268,15 +233,7 @@ export default function ListProjects() {
     const active = !project.active;
 
     try {
-      await projectService.toggleProjectActive(project.id);
-
-      setMainProjects((projects) => {
-        const newProjects = [...projects];
-        const index = newProjects.findIndex((p) => p.id === project.id);
-        newProjects[index] = { ...newProjects[index], active };
-        return newProjects;
-      });
-
+      await toggleActiveMutation.mutateAsync(project.id);
       toast.success(t(`successfully_${active ? "activated" : "deactivated"}`));
     } catch (error) {
       console.error(error);
@@ -304,10 +261,10 @@ export default function ListProjects() {
 
       if (!response?.isConfirmed) return;
 
-      await projectService.deleteProject(projectId);
+      await deleteProjectMutation.mutateAsync(projectId);
       toast.success(t("project_deleted"));
 
-      if (paginatedProjects.length === 1) setPage(page - 1);
+      if (paginatedProjects.length === 1 && page > 1) setPage(page - 1);
 
       setSelectedIds((current) => {
         if (!current.has(projectId)) return current;
@@ -316,7 +273,6 @@ export default function ListProjects() {
         next.delete(projectId);
         return next;
       });
-      setMainProjects((projects) => projects.filter((p) => p.id !== projectId));
     } catch (error) {
       console.error(error);
       toast.error(t("could_not_delete"));

@@ -1,6 +1,6 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import ExportMenu from "@/components/global/export-menu/export-menu";
 import PaginationControls from "@/components/global/pagination-controls/pagination-controls";
 import UserAvatar from "@/components/global/user-avatar/user-avatar";
 import { Button } from "@/components/ui/button";
@@ -24,33 +24,26 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Pagination } from "@/lib/interfaces/pagination";
 import { Member } from "@/lib/models/member";
 import { useModal } from "@/lib/providers/modal-provider";
-import { MemberService } from "@/lib/services/member.service";
-import { FolderOpenDot, Link2Off, MessageCircle, Search } from "lucide-react";
-import { _Translator, useFormatter, useTranslations } from "next-intl";
-import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Suspense,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useTransition,
-} from "react";
+  useMembersQuery,
+  useUnlinkMemberMutation,
+} from "@/lib/queries/members.queries";
+import { useTitle } from "@/lib/store/use-title-store";
+import { FolderOpenDot, Link2Off, MessageCircle, Search } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
+import { useDebouncedCallback } from "use-debounce";
 import CreateMember from "../_create-member/create-member";
 import ManagementProjects from "../_management-projects/management-projects";
-import { useTitle } from "@/lib/store/use-title-store";
-import { useDebouncedCallback } from "use-debounce";
-import ExportMenu from "@/components/global/export-menu/export-menu";
 
 export default function ListMembers() {
   const router = useRouter();
+  const format = useFormatter();
   const { openModal } = useModal();
   const searchParams = useSearchParams();
   const t = useTranslations("list_members");
@@ -68,7 +61,6 @@ export default function ListMembers() {
   }
 
   const setTitle = useTitle((state) => state.setTitle);
-  const memberService = useMemo(() => new MemberService(), []);
 
   /**
    * Get the current page from the search params
@@ -79,26 +71,12 @@ export default function ListMembers() {
     return Number.isNaN(pageParam) || pageParam < 1 ? 1 : pageParam;
   }, [searchParams]);
 
-  /**
-   * Fetch the members
-   * @returns The members
-   */
-  const fetchMembers = useCallback(
-    () => memberService.getAllLinkedMembers(query, currentPage),
-    [memberService, query, currentPage],
-  );
+  const { data, isLoading, isFetching } = useMembersQuery(query, currentPage);
+  const unlinkMemberMutation = useUnlinkMemberMutation();
 
-  const fetchKey = `${query}-${currentPage}`;
-  const prevFetchKey = useRef(fetchKey);
-
-  const [membersPromise, setMembersPromise] = useState(fetchMembers);
-  const [pageMembers, setPageMembers] = useState<Member[]>([]);
-  const [pageMembersKey, setPageMembersKey] = useState(fetchKey);
-
-  if (pageMembersKey !== fetchKey) {
-    setPageMembersKey(fetchKey);
-    setPageMembers([]);
-  }
+  const pageMembers = useMemo(() => data?.items ?? [], [data?.items]);
+  const totalPages = data?.totalPages ?? 0;
+  const showSpinner = isPending || isLoading;
 
   const selectedMemberIds = useMemo(() => [...selectedIds], [selectedIds]);
 
@@ -116,39 +94,24 @@ export default function ListMembers() {
     };
   }, [pageMembers, selectedIds]);
 
-  /**
-   * Fetch the members when the fetch key changes
-   * @returns void
-   */
-  useEffect(() => {
-    if (prevFetchKey.current === fetchKey) return;
-
-    prevFetchKey.current = fetchKey;
-    startTransition(() => setMembersPromise(fetchMembers()));
-  }, [fetchKey, fetchMembers, startTransition]);
-
-  /**
-   * Set the title of the page
-   * @returns void
-   */
   useEffect(() => setTitle(t("member_list")), [setTitle, t]);
 
   /**
-   * Reload the member list from the server.
-   */
-  const refreshMembers = useCallback(() => {
-    startTransition(() => setMembersPromise(fetchMembers()));
-  }, [fetchMembers, startTransition]);
-
-  /**
-   * Open the create member modal and refresh the list when a member is created or linked.
+   * Open the create member modal.
    */
   const openCreateMemberModal = useCallback(async (): Promise<void> => {
-    const shouldRefresh = await openModal(CreateMember, {});
-    if (!shouldRefresh) return;
+    await openModal(CreateMember, {});
+  }, [openModal]);
 
-    refreshMembers();
-  }, [openModal, refreshMembers]);
+  /**
+   * Open the modal to manage the projects assigned to a member.
+   * @param member The member whose projects will be managed.
+   */
+  const openManageProjectsModal = useCallback(
+    async (member: Member): Promise<boolean> =>
+      openModal(ManagementProjects, { member }),
+    [openModal],
+  );
 
   /**
    * Update search and pagination query params in the URL.
@@ -164,31 +127,22 @@ export default function ListMembers() {
       if (!filterPaginationParams.query) params.delete("query");
       else params.set("query", filterPaginationParams.query);
 
-      params.set("page", "1"); // Reset to page 1 when filtering
+      params.set("page", "1");
     }
 
     if (filterPaginationParams.page !== undefined) {
       params.set("page", filterPaginationParams.page.toString());
     }
 
-    // keep the UI responsive while the new page/filter loads on the server
     startTransition(() => router.push(`/members?${params.toString()}`));
   };
 
   /**
-   * Debounce the update of the search input
-   * to avoid making too many requests to the server
-   * when the user is typing
-   * @param value - The value of the search input
-   * @returns void
+   * Debounce the update of the search input.
    */
   const debouncedUpdateSearch = useDebouncedCallback((value: string) => {
     updateUrl({ query: value });
   }, 300);
-
-  const syncPageMembers = useCallback((members: Member[]) => {
-    setPageMembers(members);
-  }, []);
 
   /**
    * Select or clear every member on the current page.
@@ -224,28 +178,40 @@ export default function ListMembers() {
   };
 
   /**
-   * Drop a member from the selection after it is unlinked.
-   * @param memberId The unlinked member id.
+   * Ask for confirmation and unlink a member from the current user.
+   * @param memberId The ID of the member to unlink.
    */
-  const unselectMember = useCallback((memberId: string) => {
-    setSelectedIds((current) => {
-      if (!current.has(memberId)) return current;
+  const unlinkMember = async (memberId: string) => {
+    try {
+      const response = await Swal.fire({
+        theme: "auto",
+        icon: "warning",
+        showCancelButton: true,
+        cancelButtonColor: "#d33",
+        text: t("unlink_warning"),
+        confirmButtonColor: "#3085d6",
+        title: sharedT("are_you_sure"),
+        cancelButtonText: sharedT("cancel"),
+        confirmButtonText: sharedT("confirm"),
+      });
 
-      const next = new Set(current);
-      next.delete(memberId);
-      return next;
-    });
-  }, []);
+      if (!response?.isConfirmed) return;
 
-  const fallback = (
-    <TableRow>
-      <TableCell colSpan={5}>
-        <div className="flex justify-center">
-          <Spinner />
-        </div>
-      </TableCell>
-    </TableRow>
-  );
+      await unlinkMemberMutation.mutateAsync(memberId);
+      toast.success(t("member_unlinked"));
+
+      setSelectedIds((current) => {
+        if (!current.has(memberId)) return current;
+
+        const next = new Set(current);
+        next.delete(memberId);
+        return next;
+      });
+    } catch (error) {
+      console.error(error);
+      toast.error(t("could_not_unlink"));
+    }
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden gap-6 pb-6">
@@ -296,7 +262,7 @@ export default function ListMembers() {
                   <Checkbox
                     aria-label={sharedT("select_page")}
                     data-slot="select-page"
-                    disabled={!pageMembers.length || isPending}
+                    disabled={!pageMembers.length || showSpinner || isFetching}
                     checked={
                       pageSelection.somePageSelected
                         ? "indeterminate"
@@ -321,243 +287,135 @@ export default function ListMembers() {
           </TableHeader>
 
           <TableBody>
-            {isPending ? (
-              fallback
+            {showSpinner ? (
+              <TableRow>
+                <TableCell colSpan={5}>
+                  <div className="flex justify-center">
+                    <Spinner />
+                  </div>
+                </TableCell>
+              </TableRow>
+            ) : !pageMembers.length ? (
+              <TableRow>
+                <TableCell colSpan={5} className="text-center">
+                  {t("members_not_found")}
+                </TableCell>
+              </TableRow>
             ) : (
-              <Suspense fallback={fallback}>
-                <MemberRows
-                  t={t}
-                  sharedT={sharedT}
-                  selectedIds={selectedIds}
-                  fetchMembers={fetchMembers}
-                  onToggleRow={toggleRow}
-                  onUnlinked={unselectMember}
-                  membersPromise={membersPromise}
-                  onPageMembers={syncPageMembers}
-                  startTransition={startTransition}
-                  setMembersPromise={setMembersPromise}
-                />
-              </Suspense>
+              pageMembers.map((member) => (
+                <TableRow id={member.id} key={member.id} data-slot="member-row">
+                  <TableCell>
+                    <div className="flex justify-center">
+                      <Checkbox
+                        checked={selectedIds.has(member.id)}
+                        aria-label={sharedT("select_name", {
+                          name: member.name,
+                        })}
+                        data-slot={`select-member-${member.id}`}
+                        onCheckedChange={(checked) =>
+                          toggleRow(member.id, checked === true)
+                        }
+                      />
+                    </div>
+                  </TableCell>
+
+                  <TableCell>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <UserAvatar
+                        size={32}
+                        name={member.name}
+                        avatar={member.avatar}
+                      />
+                      <span className="truncate" data-slot="member-name">
+                        {member.name}
+                      </span>
+                    </div>
+                  </TableCell>
+
+                  <TableCell>{member.email}</TableCell>
+
+                  <TableCell className="text-center">
+                    {format.dateTime(new Date(member.createdAt), {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </TableCell>
+
+                  <TableCell>
+                    <div className="flex justify-center items-center gap-2">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            size="icon-sm"
+                            variant="outline"
+                            onClick={() =>
+                              router.push(
+                                `/chat?directUserId=${encodeURIComponent(member.id)}`,
+                              )
+                            }
+                            data-slot={`chat-member-${member.id}`}
+                          >
+                            <MessageCircle />
+                          </Button>
+                        </TooltipTrigger>
+
+                        <TooltipContent>
+                          <p>{t("start_chat")}</p>
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            size="icon-sm"
+                            variant="outline"
+                            onClick={() => openManageProjectsModal(member)}
+                            data-slot={`manage-projects-member-${member.id}`}
+                          >
+                            <FolderOpenDot />
+                          </Button>
+                        </TooltipTrigger>
+
+                        <TooltipContent>
+                          <p>{t("manage_projects")}</p>
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            color="error"
+                            size="icon-sm"
+                            variant="destructive"
+                            onClick={() => unlinkMember(member.id)}
+                            data-slot={`unlink-member-${member.id}`}
+                          >
+                            <Link2Off />
+                          </Button>
+                        </TooltipTrigger>
+
+                        <TooltipContent>
+                          <p>{t("unlink")}</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
             )}
           </TableBody>
         </Table>
       </div>
 
-      <Suspense>
-        <MemberPagination
-          page={currentPage}
-          membersPromise={membersPromise}
-          onPageChange={(page) => updateUrl({ page })}
-        />
-      </Suspense>
-    </div>
-  );
-}
-
-interface MemberRowsProps {
-  selectedIds: Set<string>;
-  onUnlinked: (memberId: string) => void;
-  onPageMembers: (members: Member[]) => void;
-  fetchMembers: () => Promise<Pagination<Member>>;
-  membersPromise: Promise<Pagination<Member>>;
-  startTransition: (callback: () => void) => void;
-  sharedT: _Translator<Record<string, any>, "shared">;
-  t: _Translator<Record<string, any>, "list_members">;
-  onToggleRow: (memberId: string, checked: boolean) => void;
-  setMembersPromise: (promise: Promise<Pagination<Member>>) => void;
-}
-
-/** Renders the table rows for the current page of members. */
-const MemberRows = ({
-  t,
-  sharedT,
-  selectedIds,
-  onUnlinked,
-  onToggleRow,
-  fetchMembers,
-  membersPromise,
-  onPageMembers,
-  startTransition,
-  setMembersPromise,
-}: MemberRowsProps) => {
-  const router = useRouter();
-  const format = useFormatter();
-  const { openModal } = useModal();
-  const memberService = new MemberService();
-  const { items: members } = use(membersPromise);
-
-  useEffect(() => {
-    onPageMembers(members);
-  }, [members, onPageMembers]);
-
-  /**
-   * Open the modal to manage the projects assigned to a member.
-   * @param member The member whose projects will be managed.
-   */
-  const openManageProjectsModal = useCallback(
-    async (member: Member): Promise<boolean> =>
-      openModal(ManagementProjects, { member }),
-    [openModal],
-  );
-
-  /**
-   * Ask for confirmation and unlink a member from the current user.
-   * @param memberId The ID of the member to unlink.
-   */
-  const unlinkMember = async (memberId: string) => {
-    try {
-      const response = await Swal.fire({
-        theme: "auto",
-        icon: "warning",
-        showCancelButton: true,
-        cancelButtonColor: "#d33",
-        text: t("unlink_warning"),
-        confirmButtonColor: "#3085d6",
-        title: sharedT("are_you_sure"),
-        cancelButtonText: sharedT("cancel"),
-        confirmButtonText: sharedT("confirm"),
-      });
-
-      if (!response?.isConfirmed) return;
-
-      await memberService.unlinkMember(memberId);
-      toast.success(t("member_unlinked"));
-      onUnlinked(memberId);
-
-      startTransition(() => setMembersPromise(fetchMembers()));
-    } catch (error) {
-      console.error(error);
-      toast.error(t("could_not_unlink"));
-    }
-  };
-
-  if (!members.length) {
-    return (
-      <TableRow>
-        <TableCell colSpan={5} className="text-center">
-          {t("members_not_found")}
-        </TableCell>
-      </TableRow>
-    );
-  }
-
-  return members.map((member) => (
-    <TableRow id={member.id} key={member.id} data-slot="member-row">
-      <TableCell>
-        <div className="flex justify-center">
-          <Checkbox
-            checked={selectedIds.has(member.id)}
-            aria-label={sharedT("select_name", { name: member.name })}
-            data-slot={`select-member-${member.id}`}
-            onCheckedChange={(checked) =>
-              onToggleRow(member.id, checked === true)
-            }
+      {totalPages > 0 && (
+        <div>
+          <PaginationControls
+            page={currentPage}
+            totalPages={totalPages}
+            onPageChange={(page) => updateUrl({ page })}
           />
         </div>
-      </TableCell>
-
-      <TableCell>
-        <div className="flex items-center gap-3 min-w-0">
-          <UserAvatar size={32} name={member.name} avatar={member.avatar} />
-          <span className="truncate" data-slot="member-name">
-            {member.name}
-          </span>
-        </div>
-      </TableCell>
-
-      <TableCell>{member.email}</TableCell>
-
-      <TableCell className="text-center">
-        {format.dateTime(new Date(member.createdAt), {
-          dateStyle: "short",
-          timeStyle: "short",
-        })}
-      </TableCell>
-
-      <TableCell>
-        <div className="flex justify-center items-center gap-2">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                size="icon-sm"
-                variant="outline"
-                onClick={() =>
-                  router.push(
-                    `/chat?directUserId=${encodeURIComponent(member.id)}`,
-                  )
-                }
-                data-slot={`chat-member-${member.id}`}
-              >
-                <MessageCircle />
-              </Button>
-            </TooltipTrigger>
-
-            <TooltipContent>
-              <p>{t("start_chat")}</p>
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                size="icon-sm"
-                variant="outline"
-                onClick={() => openManageProjectsModal(member)}
-                data-slot={`manage-projects-member-${member.id}`}
-              >
-                <FolderOpenDot />
-              </Button>
-            </TooltipTrigger>
-
-            <TooltipContent>
-              <p>{t("manage_projects")}</p>
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                color="error"
-                size="icon-sm"
-                variant="destructive"
-                onClick={() => unlinkMember(member.id)}
-                data-slot={`unlink-member-${member.id}`}
-              >
-                <Link2Off />
-              </Button>
-            </TooltipTrigger>
-
-            <TooltipContent>
-              <p>{t("unlink")}</p>
-            </TooltipContent>
-          </Tooltip>
-        </div>
-      </TableCell>
-    </TableRow>
-  ));
-};
-
-interface MemberPaginationProps {
-  page: number;
-  onPageChange: (page: number) => void;
-  membersPromise: Promise<Pagination<Member>>;
-}
-
-/** Renders pagination controls for the member list. */
-const MemberPagination = ({
-  page,
-  onPageChange,
-  membersPromise,
-}: MemberPaginationProps) => {
-  const { totalPages } = use(membersPromise);
-
-  return (
-    <div>
-      <PaginationControls
-        page={page}
-        totalPages={totalPages}
-        onPageChange={onPageChange}
-      />
+      )}
     </div>
   );
-};
+}

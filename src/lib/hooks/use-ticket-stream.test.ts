@@ -1,10 +1,13 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { runSessionCleanups } from "@/lib/client/session";
 import { TicketStatusEnum } from "@/lib/enums/ticket-status.enum";
 import {
   clearMockLoggedUser,
   setMockLoggedUser,
 } from "@/lib/mocks/logged-user.mock";
-import { useTicketStream } from "./use-ticket-stream";
+import { stopTicketSession, useTicketStream } from "./use-ticket-stream";
 
 class MockEventSource {
   static instances: MockEventSource[] = [];
@@ -50,9 +53,17 @@ const streamedTicket = {
 
 describe("useTicketStream", () => {
   const originalEventSource = global.EventSource;
+  let queryClient: QueryClient;
+
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client: queryClient }, children);
 
   beforeEach(() => {
+    stopTicketSession();
     clearMockLoggedUser();
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     MockEventSource.instances = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     global.EventSource = MockEventSource as any;
@@ -60,13 +71,14 @@ describe("useTicketStream", () => {
   });
 
   afterEach(() => {
+    stopTicketSession();
     clearMockLoggedUser();
     global.EventSource = originalEventSource;
   });
 
   it("opens a single stream for a logged user", () => {
-    renderHook(() => useTicketStream());
-    renderHook(() => useTicketStream());
+    renderHook(() => useTicketStream(), { wrapper });
+    renderHook(() => useTicketStream(), { wrapper });
 
     expect(MockEventSource.instances).toHaveLength(1);
     expect(MockEventSource.instances[0]?.url).toBe("/api/tickets/stream");
@@ -75,13 +87,13 @@ describe("useTicketStream", () => {
   it("does not open a stream without a logged user", () => {
     clearMockLoggedUser();
 
-    renderHook(() => useTicketStream());
+    renderHook(() => useTicketStream(), { wrapper });
 
     expect(MockEventSource.instances).toHaveLength(0);
   });
 
   it("delivers a parsed ticket from the ticket event", () => {
-    const { result } = renderHook(() => useTicketStream());
+    const { result } = renderHook(() => useTicketStream(), { wrapper });
     const listener = jest.fn();
 
     act(() => {
@@ -105,7 +117,7 @@ describe("useTicketStream", () => {
   });
 
   it("reads a ticket nested under ticket or data", () => {
-    const { result } = renderHook(() => useTicketStream());
+    const { result } = renderHook(() => useTicketStream(), { wrapper });
     const listener = jest.fn();
 
     act(() => {
@@ -138,7 +150,7 @@ describe("useTicketStream", () => {
   });
 
   it("reads previousStatus next to a nested ticket", () => {
-    const { result } = renderHook(() => useTicketStream());
+    const { result } = renderHook(() => useTicketStream(), { wrapper });
     const listener = jest.fn();
 
     act(() => {
@@ -162,7 +174,7 @@ describe("useTicketStream", () => {
   });
 
   it("ignores invalid streamed payloads", () => {
-    const { result } = renderHook(() => useTicketStream());
+    const { result } = renderHook(() => useTicketStream(), { wrapper });
     const listener = jest.fn();
 
     act(() => {
@@ -178,7 +190,7 @@ describe("useTicketStream", () => {
   });
 
   it("asks for a list reload only after the connection reopens", () => {
-    const { result } = renderHook(() => useTicketStream());
+    const { result } = renderHook(() => useTicketStream(), { wrapper });
     const listener = jest.fn();
 
     act(() => {
@@ -198,13 +210,15 @@ describe("useTicketStream", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it("closes the stream on logout and opens a new one after the next login", () => {
-    const { rerender } = renderHook(() => useTicketStream());
+  it("closes the stream on session cleanup and opens a new one after the next login", () => {
+    const { rerender } = renderHook(() => useTicketStream(), { wrapper });
     const source = MockEventSource.instances[0];
 
     act(() => {
+      runSessionCleanups();
       clearMockLoggedUser();
     });
+    rerender();
 
     expect(source.close).toHaveBeenCalled();
 

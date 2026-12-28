@@ -1,8 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { mockLoggedUser } from "@/lib/mocks/logged-user.mock";
-import { useLoggedUserStore } from "@/lib/store/use-logged-user-store";
+import { registerSessionCleanup } from "@/lib/client/session";
 import { useInactivityLogout } from "./use-inactivity-logout";
 
 const replaceMock = jest.fn();
@@ -32,7 +31,10 @@ describe("useInactivityLogout", () => {
     jest.useRealTimers();
   });
 
-  it("logs out and clears the active QueryClient after the inactivity timeout", async () => {
+  it("logs out, runs session cleanups, and clears the active QueryClient after the inactivity timeout", async () => {
+    const cleanup = jest.fn();
+    const unregister = registerSessionCleanup(cleanup);
+
     renderHook(() => useInactivityLogout(3), { wrapper });
 
     await act(async () => {
@@ -43,9 +45,11 @@ describe("useInactivityLogout", () => {
       method: "POST",
       credentials: "include",
     });
-    expect(useLoggedUserStore.getState().user).toBeNull();
+    expect(cleanup).toHaveBeenCalledTimes(1);
     expect(clearSpy).toHaveBeenCalledTimes(1);
     expect(replaceMock).toHaveBeenCalledWith("/login");
+
+    unregister();
   });
 
   it("resets the timer on user activity", async () => {
@@ -59,6 +63,5 @@ describe("useInactivityLogout", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(clearSpy).not.toHaveBeenCalled();
-    expect(useLoggedUserStore.getState().user).toEqual(mockLoggedUser);
   });
 });

@@ -161,7 +161,9 @@ describe("ListSectors", () => {
 
   it("Should delete a sector after confirmation", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: true });
-    getAllSectorsMock.mockResolvedValue(mockSectors(1));
+    getAllSectorsMock
+      .mockResolvedValueOnce(mockSectors(1))
+      .mockResolvedValue([]);
     renderWithProviders(<ListSectors />);
 
     await waitFor(
@@ -176,7 +178,9 @@ describe("ListSectors", () => {
   });
 
   it("Should deactivate sector status", async () => {
-    getAllSectorsMock.mockResolvedValue(mockSector(true));
+    getAllSectorsMock
+      .mockResolvedValueOnce(mockSector(true))
+      .mockResolvedValue(mockSector(false));
     renderWithProviders(<ListSectors />);
 
     await waitFor(() => {
@@ -197,13 +201,19 @@ describe("ListSectors", () => {
       }),
     );
 
-    expect(
-      within(sectorRow).getByTestId("inactive-sector-status"),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("sector-row")).getByTestId(
+          "inactive-sector-status",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 
   it("Should activate sector status", async () => {
-    getAllSectorsMock.mockResolvedValue(mockSector(false));
+    getAllSectorsMock
+      .mockResolvedValueOnce(mockSector(false))
+      .mockResolvedValue(mockSector(true));
     renderWithProviders(<ListSectors />);
 
     await waitFor(() => {
@@ -225,9 +235,13 @@ describe("ListSectors", () => {
       }),
     );
 
-    expect(
-      within(sectorRow).getByTestId("active-sector-status"),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("sector-row")).getByTestId(
+          "active-sector-status",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 
   it("Should open the sector's edit modal", async () => {

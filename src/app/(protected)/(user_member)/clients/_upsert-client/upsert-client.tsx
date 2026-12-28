@@ -11,10 +11,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { SpinnerButton } from "@/components/ui/spinner-button";
 import { Textarea } from "@/components/ui/textarea";
 import { Client } from "@/lib/models/client";
-import { Sector } from "@/lib/models/sector";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
+import { useUpsertClientMutation } from "@/lib/queries/clients.queries";
+import { useActiveSectorsQuery } from "@/lib/queries/sectors.queries";
 import { ClientService } from "@/lib/services/client.service";
-import { SectorService } from "@/lib/services/sector.service";
 import { upsertClientValidator } from "@/lib/validators/upsert-client.validator";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Camera } from "lucide-react";
@@ -62,9 +62,7 @@ export default function UpsertClient({
 
   const sharedT = useTranslations("shared");
   const t = useTranslations("upsert_client");
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [sectors, setSectors] = useState<Sector[]>([]);
+  const [validating, setValidating] = useState(false);
   const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
 
   const [currentImageType, setCurrentImageType] = useState<"cover" | "avatar">(
@@ -73,38 +71,27 @@ export default function UpsertClient({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const clientService = useMemo(() => new ClientService(), []);
-  const sectorService = useMemo(() => new SectorService(), []);
+  const { data: sectors = [], isLoading: loading } = useActiveSectorsQuery();
+  const upsertMutation = useUpsertClientMutation();
+  const submitting = validating || upsertMutation.isPending;
 
   const cover = useWatch({ control, name: "cover" });
   const avatar = useWatch({ control, name: "avatar" });
   const name = useWatch({ control, name: "name", defaultValue: "" });
 
   useEffect(() => {
-    const loadSectors = async () => {
-      try {
-        const sectors = await sectorService.getAllActiveSectors();
-        setSectors(sectors);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    };
+    if (!client) return;
 
-    if (client) {
-      setValue("name", client.name);
-      setValue("email", client.email);
-      setValue("phone", client.phone);
-      setValue("budget", client.budget);
+    setValue("name", client.name);
+    setValue("email", client.email);
+    setValue("phone", client.phone);
+    setValue("budget", client.budget);
 
-      if (client.notes) setValue("notes", client.notes);
-      if (client.cover) setValue("cover", client.cover);
-      if (client.avatar) setValue("avatar", client.avatar);
-      if (client.sector) setValue("sectorId", client.sector.id);
-    }
-
-    loadSectors();
-  }, [client, sectorService, setValue]);
+    if (client.notes) setValue("notes", client.notes);
+    if (client.cover) setValue("cover", client.cover);
+    if (client.avatar) setValue("avatar", client.avatar);
+    if (client.sector) setValue("sectorId", client.sector.id);
+  }, [client, setValue]);
 
   /**
    * Submit the form and create or update the client.
@@ -112,13 +99,13 @@ export default function UpsertClient({
    */
   const onSubmit = async (data: UpsertForm) => {
     try {
-      setSubmitting(true);
+      setValidating(true);
       const emailIsValid = await validateEmail(data.email);
       if (!emailIsValid) return;
 
       const { sectorId, ...formValue } = data;
 
-      const clientId = await clientService.upsertClient({
+      const clientId = await upsertMutation.mutateAsync({
         ...formValue,
         sectorId,
         id: client?.id,
@@ -135,7 +122,7 @@ export default function UpsertClient({
       console.error(error);
       toast.error(t(`could_not_${client ? "update" : "create"}`));
     } finally {
-      setSubmitting(false);
+      setValidating(false);
     }
   };
 

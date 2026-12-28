@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
@@ -11,9 +12,10 @@ import {
 } from "react";
 import { handleUnauthorizedSession } from "../client/session";
 import { UserTypeEnum } from "../enums/user-type.enum";
+import { useCurrentUser } from "../hooks/use-auth";
+import { chatKeys } from "../queries/query-keys";
 import { chatService } from "../services/chat.service";
 import { useChatStore } from "../store/use-chat-store";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
 import {
   WsClientEventMap,
   WsClientEventType,
@@ -50,7 +52,8 @@ function getWebSocketBaseUrl(): string {
 }
 
 export function WebSocketProvider({ children }: { children: React.ReactNode }) {
-  const user = useLoggedUserStore((state) => state.user);
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<WsConnectionStatus>("disconnected");
 
   const socketRef = useRef<WebSocket | null>(null);
@@ -102,7 +105,7 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // Hydrate initial unread chats count and sync global chat unread events
+  // Hydrate initial unread chats count and sync global chat unread events into React Query
   useEffect(() => {
     if (!user || user.type === UserTypeEnum.ADMIN) {
       useChatStore.getState().reset();
@@ -114,56 +117,60 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
       .getUnreadCount()
       .then((count) => {
         if (!cancelled) {
-          useChatStore.getState().setUnreadChatsCount(count);
+          queryClient.setQueryData<number>(
+            chatKeys.unreadCount(),
+            Math.max(0, count),
+          );
         }
       })
       .catch(() => {
         // Ignore transient startup errors; WS reconnect will resync
       });
 
-    const unsubCreated = subscribe("chat.created", (event) => {
-      const { shouldAutoMarkRead } = useChatStore
-        .getState()
-        .handleIncomingUnreadCount(
-          event.chat.id,
-          event.unreadChatsCount,
-          false,
-        );
-      if (shouldAutoMarkRead) {
-        if (!send("chat.read", { chatId: event.chat.id })) {
+    const handleIncomingUnread = (
+      chatId: string,
+      serverUnreadChatsCount: number,
+      isFromSelf: boolean,
+    ) => {
+      const { activeChatId } = useChatStore.getState();
+      const isViewingThisChat =
+        activeChatId !== null && activeChatId === chatId;
+
+      if (isViewingThisChat && !isFromSelf) {
+        if (!send("chat.read", { chatId })) {
           chatService
-            .markAsRead(event.chat.id)
+            .markAsRead(chatId)
             .then((count) =>
-              useChatStore.getState().setUnreadChatsCount(count),
+              queryClient.setQueryData<number>(
+                chatKeys.unreadCount(),
+                Math.max(0, count),
+              ),
             )
             .catch(() => undefined);
         }
+        return;
       }
+
+      queryClient.setQueryData<number>(
+        chatKeys.unreadCount(),
+        Math.max(0, serverUnreadChatsCount),
+      );
+    };
+
+    const unsubCreated = subscribe("chat.created", (event) => {
+      handleIncomingUnread(event.chat.id, event.unreadChatsCount, false);
     });
 
     const unsubMessage = subscribe("chat.message.created", (event) => {
       const isFromSelf = event.message.senderId === user.id;
-      const { shouldAutoMarkRead } = useChatStore
-        .getState()
-        .handleIncomingUnreadCount(
-          event.chatId,
-          event.unreadChatsCount,
-          isFromSelf,
-        );
-      if (shouldAutoMarkRead) {
-        if (!send("chat.read", { chatId: event.chatId })) {
-          chatService
-            .markAsRead(event.chatId)
-            .then((count) =>
-              useChatStore.getState().setUnreadChatsCount(count),
-            )
-            .catch(() => undefined);
-        }
-      }
+      handleIncomingUnread(event.chatId, event.unreadChatsCount, isFromSelf);
     });
 
     const unsubRead = subscribe("chat.read.updated", (event) => {
-      useChatStore.getState().setUnreadChatsCount(event.unreadChatsCount);
+      queryClient.setQueryData<number>(
+        chatKeys.unreadCount(),
+        Math.max(0, event.unreadChatsCount),
+      );
     });
 
     return () => {
@@ -172,7 +179,7 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
       unsubMessage();
       unsubRead();
     };
-  }, [user, subscribe, send]);
+  }, [queryClient, user, subscribe, send]);
 
   // Manage single global WebSocket connection with exponential backoff
   useEffect(() => {
@@ -258,14 +265,7 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
           setStatus("connected");
 
           if (user.type !== UserTypeEnum.ADMIN) {
-            chatService
-              .getUnreadCount()
-              .then((count) => {
-                if (!isCancelled) {
-                  useChatStore.getState().setUnreadChatsCount(count);
-                }
-              })
-              .catch(() => undefined);
+            void queryClient.invalidateQueries({ queryKey: chatKeys.all });
           }
 
           pingTimer = setInterval(() => {
@@ -320,7 +320,7 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [user]);
+  }, [queryClient, user]);
 
   const effectiveStatus: WsConnectionStatus = user ? status : "disconnected";
 
@@ -343,4 +343,3 @@ export function useWebSocket(): WebSocketContextValue {
   }
   return context;
 }
-

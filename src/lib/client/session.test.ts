@@ -1,9 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
-import { mockLoggedUser } from "@/lib/mocks/logged-user.mock";
-import { useLoggedUserStore } from "@/lib/store/use-logged-user-store";
 import {
   handleUnauthorizedSession,
   registerQueryClient,
+  registerSessionCleanup,
   registerSessionExpiredListener,
   resetUnauthorizedSession,
 } from "./session";
@@ -16,20 +15,21 @@ describe("client session handler", () => {
     resetUnauthorizedSession();
     fetchMock.mockResolvedValue({ ok: true });
     global.fetch = fetchMock as unknown as typeof fetch;
-    useLoggedUserStore.getState().setUser(mockLoggedUser);
   });
 
   afterEach(() => {
     resetUnauthorizedSession();
   });
 
-  it("clears the registered QueryClient, resets user store, and notifies listener once under concurrent 401s", async () => {
+  it("clears the registered QueryClient, runs session cleanups, and notifies listener once under concurrent 401s", async () => {
     const queryClient = new QueryClient();
     const clearSpy = jest.spyOn(queryClient, "clear");
     const listener = jest.fn();
+    const cleanup = jest.fn();
 
     const unregisterClient = registerQueryClient(queryClient);
     const unregisterListener = registerSessionExpiredListener(listener);
+    const unregisterCleanup = registerSessionCleanup(cleanup);
 
     let resolveFetch!: () => void;
     fetchMock.mockImplementationOnce(
@@ -49,14 +49,15 @@ describe("client session handler", () => {
     await handleUnauthorizedSession();
 
     expect(listener).toHaveBeenCalledTimes(1);
+    expect(cleanup).toHaveBeenCalledTimes(1);
     expect(clearSpy).toHaveBeenCalledTimes(1);
-    expect(useLoggedUserStore.getState().user).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
       method: "POST",
       credentials: "include",
     });
 
+    unregisterCleanup();
     unregisterListener();
     unregisterClient();
   });
@@ -91,4 +92,3 @@ describe("client session handler", () => {
     unregisterListener();
   });
 });
-

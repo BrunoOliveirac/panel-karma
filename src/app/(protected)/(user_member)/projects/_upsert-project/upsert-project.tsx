@@ -7,15 +7,14 @@ import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { SpinnerButton } from "@/components/ui/spinner-button";
 import { Switch } from "@/components/ui/switch";
-import { Client } from "@/lib/models/client";
 import { Project } from "@/lib/models/project";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
-import { ClientService } from "@/lib/services/client.service";
-import { ProjectService } from "@/lib/services/project.service";
+import { useClientsQuery } from "@/lib/queries/clients.queries";
+import { useUpsertProjectMutation } from "@/lib/queries/projects.queries";
 import { upsertProjectValidator } from "@/lib/validators/upsert-project.validator";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect } from "react";
 import { Controller, useForm, UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -32,11 +31,9 @@ export default function UpsertProject({
 }: { project?: Project } & ModalInjectedProps<boolean>) {
   const sharedT = useTranslations("shared");
   const t = useTranslations("upsert_project");
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [clients, setClients] = useState<Client[]>([]);
-  const projectService = useMemo(() => new ProjectService(), []);
-  const clientService = useMemo(() => new ClientService(), []);
+  const { data: clients = [], isLoading: loading } = useClientsQuery();
+  const upsertMutation = useUpsertProjectMutation();
+  const submitting = upsertMutation.isPending;
 
   const {
     control,
@@ -49,26 +46,13 @@ export default function UpsertProject({
   });
 
   useEffect(() => {
-    const loadClients = async () => {
-      try {
-        const loadedClients = await clientService.getAllClients();
-        setClients(loadedClients);
+    if (!project) return;
 
-        if (project) {
-          setValue("name", project.name);
-          setValue("active", project.active);
+    setValue("name", project.name);
+    setValue("active", project.active);
 
-          if (project.client) setValue("clientId", project.client.id);
-        }
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadClients();
-  }, [project, clientService, setValue]);
+    if (project.client) setValue("clientId", project.client.id);
+  }, [project, setValue]);
 
   /**
    * Submit the form and create or update the project.
@@ -76,9 +60,8 @@ export default function UpsertProject({
    */
   const onSubmit = async (data: UpsertForm) => {
     try {
-      setSubmitting(true);
       const projectData = { ...project, ...data, id: project?.id } as Project;
-      const projectId = await projectService.upsertProject(projectData);
+      const projectId = await upsertMutation.mutateAsync(projectData);
       const selectedClient = clients.find(
         (client) => client.id === data.clientId,
       );
@@ -97,8 +80,6 @@ export default function UpsertProject({
     } catch (error) {
       console.error(error);
       toast.error(t(`could_not_${project ? "update" : "create"}`));
-    } finally {
-      setSubmitting(false);
     }
   };
 

@@ -189,7 +189,9 @@ describe("ListProjects", () => {
 
   it("Should delete a project after confirmation", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: true });
-    getAllProjectsMock.mockResolvedValue(mockProjects(1));
+    getAllProjectsMock
+      .mockResolvedValueOnce(mockProjects(1))
+      .mockResolvedValue([]);
     renderWithProviders(<ListProjects />);
 
     await waitFor(
@@ -205,7 +207,9 @@ describe("ListProjects", () => {
   });
 
   it("Should deactivate project status", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProject(true));
+    getAllProjectsMock
+      .mockResolvedValueOnce(mockProject(true))
+      .mockResolvedValue(mockProject(false));
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -221,13 +225,19 @@ describe("ListProjects", () => {
 
     expect(toggleProjectActiveMock).toHaveBeenCalledWith("01");
     expect(toast.success).toHaveBeenCalledWith("successfully_deactivated");
-    expect(
-      within(projectRow).getByTestId("inactive-project-status"),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("project-row")).getByTestId(
+          "inactive-project-status",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 
   it("Should activate project status", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProject(false));
+    getAllProjectsMock
+      .mockResolvedValueOnce(mockProject(false))
+      .mockResolvedValue(mockProject(true));
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -243,9 +253,13 @@ describe("ListProjects", () => {
 
     expect(toggleProjectActiveMock).toHaveBeenCalledWith("01");
     expect(toast.success).toHaveBeenCalledWith("successfully_activated");
-    expect(
-      within(projectRow).getByTestId("active-project-status"),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("project-row")).getByTestId(
+          "active-project-status",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 
   it("Should cancel the deletion of a project", async () => {

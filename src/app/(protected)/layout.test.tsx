@@ -1,6 +1,7 @@
 import { UserTypeEnum } from "@/lib/enums/user-type.enum";
-import { useAuth } from "@/lib/hooks/use-auth";
-import { render, screen } from "@testing-library/react";
+import { useAuthSession } from "@/lib/hooks/use-auth";
+import { renderWithProviders } from "@/lib/mocks/render-with-providers.mock";
+import { screen } from "@testing-library/react";
 import ProtectedLayout from "./layout";
 
 const acknowledgeSessionExpired = jest.fn();
@@ -24,15 +25,18 @@ jest.mock("@/components/layout/topbar", () => ({
   default: () => <div data-slot="topbar" />,
 }));
 
-jest.mock("@/components/global/session-expired-dialog/session-expired-dialog", () => ({
-  __esModule: true,
-  default: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
-    open ? (
-      <button type="button" data-slot="session-expired" onClick={onClose}>
-        expired
-      </button>
-    ) : null,
-}));
+jest.mock(
+  "@/components/global/session-expired-dialog/session-expired-dialog",
+  () => ({
+    __esModule: true,
+    default: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+      open ? (
+        <button type="button" data-slot="session-expired" onClick={onClose}>
+          expired
+        </button>
+      ) : null,
+  }),
+);
 
 const user = {
   id: "01",
@@ -43,7 +47,7 @@ const user = {
 
 describe("ProtectedLayout", () => {
   it("shows a loading state while auth is pending", () => {
-    jest.mocked(useAuth).mockReturnValue({
+    jest.mocked(useAuthSession).mockReturnValue({
       data: undefined,
       isLoading: true,
       isError: false,
@@ -51,9 +55,9 @@ describe("ProtectedLayout", () => {
       sessionExpired: false,
       acknowledgeSessionExpired,
       refetch: jest.fn(),
-    } as unknown as ReturnType<typeof useAuth>);
+    } as unknown as ReturnType<typeof useAuthSession>);
 
-    render(
+    renderWithProviders(
       <ProtectedLayout>
         <p>secret</p>
       </ProtectedLayout>,
@@ -64,7 +68,7 @@ describe("ProtectedLayout", () => {
   });
 
   it("shows the session expired dialog", () => {
-    jest.mocked(useAuth).mockReturnValue({
+    jest.mocked(useAuthSession).mockReturnValue({
       data: { locale: "en", user },
       isLoading: false,
       isError: false,
@@ -72,9 +76,9 @@ describe("ProtectedLayout", () => {
       sessionExpired: true,
       acknowledgeSessionExpired,
       refetch: jest.fn(),
-    } as unknown as ReturnType<typeof useAuth>);
+    } as unknown as ReturnType<typeof useAuthSession>);
 
-    render(
+    renderWithProviders(
       <ProtectedLayout>
         <p>secret</p>
       </ProtectedLayout>,
@@ -86,7 +90,7 @@ describe("ProtectedLayout", () => {
 
   it("renders the shell when the user can access the route", () => {
     pathname = "/clients";
-    jest.mocked(useAuth).mockReturnValue({
+    jest.mocked(useAuthSession).mockReturnValue({
       data: { locale: "en", user },
       isLoading: false,
       isError: false,
@@ -94,9 +98,9 @@ describe("ProtectedLayout", () => {
       sessionExpired: false,
       acknowledgeSessionExpired,
       refetch: jest.fn(),
-    } as unknown as ReturnType<typeof useAuth>);
+    } as unknown as ReturnType<typeof useAuthSession>);
 
-    render(
+    renderWithProviders(
       <ProtectedLayout>
         <p>secret</p>
       </ProtectedLayout>,
@@ -109,7 +113,7 @@ describe("ProtectedLayout", () => {
 
   it("keeps showing the loader when the route is not allowed", () => {
     pathname = "/dashboard";
-    jest.mocked(useAuth).mockReturnValue({
+    jest.mocked(useAuthSession).mockReturnValue({
       data: { locale: "en", user },
       isLoading: false,
       isError: false,
@@ -117,9 +121,9 @@ describe("ProtectedLayout", () => {
       sessionExpired: false,
       acknowledgeSessionExpired,
       refetch: jest.fn(),
-    } as unknown as ReturnType<typeof useAuth>);
+    } as unknown as ReturnType<typeof useAuthSession>);
 
-    render(
+    renderWithProviders(
       <ProtectedLayout>
         <p>secret</p>
       </ProtectedLayout>,

@@ -14,7 +14,10 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { ChatContact, ChatSummary } from "@/lib/interfaces/chat";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
-import { chatService } from "@/lib/services/chat.service";
+import {
+  useChatContactsQuery,
+  useOpenDirectChatMutation,
+} from "@/lib/queries/chat.queries";
 import { Search } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
@@ -24,29 +27,18 @@ export default function NewChatModal({
   closeModal,
 }: ModalInjectedProps<ChatSummary | null>) {
   const t = useTranslations("chat");
-  const [contacts, setContacts] = useState<ChatContact[]>([]);
-  const [loading, setLoading] = useState(true);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    chatService
-      .listContacts()
-      .then((list) => {
-        if (!cancelled) setContacts(list);
-      })
-      .catch(() => {
-        if (!cancelled) toast.error(t("error_loading_contacts"));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+  const { data: contacts = [], isLoading: loading, isError } =
+    useChatContactsQuery();
+  const openDirectChatMutation = useOpenDirectChatMutation();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [t]);
+  useEffect(() => {
+    if (isError) {
+      toast.error(t("error_loading_contacts"));
+    }
+  }, [isError, t]);
 
   const filteredContacts = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -62,7 +54,7 @@ export default function NewChatModal({
     if (openingId) return;
     setOpeningId(contact.id);
     try {
-      const chat = await chatService.openOrCreateDirectChat(contact.id);
+      const chat = await openDirectChatMutation.mutateAsync(contact.id);
       closeModal(chat);
     } catch {
       toast.error(t("error_opening_chat"));
@@ -126,4 +118,3 @@ export default function NewChatModal({
     </div>
   );
 }
-

@@ -6,10 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { SpinnerButton } from "@/components/ui/spinner-button";
 import { Member } from "@/lib/models/member";
-import { Project } from "@/lib/models/project";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
-import { MemberService } from "@/lib/services/member.service";
-import { ProjectService } from "@/lib/services/project.service";
+import {
+  useManageMemberProjectsMutation,
+  useMemberLinkedProjectsQuery,
+} from "@/lib/queries/members.queries";
+import { useActiveProjectsQuery } from "@/lib/queries/projects.queries";
 import { cn } from "@/lib/utils/cn";
 import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -23,42 +25,32 @@ export default function ManagementProjects({
 }: { member: Member } & ModalInjectedProps<boolean>) {
   const sharedT = useTranslations("shared");
   const t = useTranslations("management_projects");
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
   const [filter, setFilter] = useState("");
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
-  const [initialSelectedProjectIds, setInitialSelectedProjectIds] = useState<
-    string[]
-  >([]);
-  const memberService = useMemo(() => new MemberService(), []);
-  const projectService = useMemo(() => new ProjectService(), []);
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[] | null>(
+    null,
+  );
+
+  const {
+    data: projects = [],
+    isLoading: loadingProjects,
+    isError: projectsError,
+  } = useActiveProjectsQuery();
+  const {
+    data: initialSelectedProjectIds = [],
+    isLoading: loadingLinked,
+    isError: linkedError,
+  } = useMemberLinkedProjectsQuery(member.id);
+  const manageMutation = useManageMemberProjectsMutation(member.id);
+
+  const loading = loadingProjects || loadingLinked;
+  const submitting = manageMutation.isPending;
+  const currentSelectedIds = selectedProjectIds ?? initialSelectedProjectIds;
 
   useEffect(() => {
-    /**
-     * Load active projects and the member's currently linked project ids.
-     */
-    async function loadData() {
-      try {
-        setLoading(true);
-        const [activeProjects, memberProjectIds] = await Promise.all([
-          projectService.getAllActiveProjects(),
-          memberService.getLinkedProjectIds(member.id),
-        ]);
-
-        setProjects(activeProjects);
-        setInitialSelectedProjectIds(memberProjectIds);
-        setSelectedProjectIds(memberProjectIds);
-      } catch (error) {
-        console.error(error);
-        toast.error(t("could_not_load"));
-      } finally {
-        setLoading(false);
-      }
+    if (projectsError || linkedError) {
+      toast.error(t("could_not_load"));
     }
-
-    loadData();
-  }, [member.id, memberService, projectService, t]);
+  }, [projectsError, linkedError, t]);
 
   /**
    * Filter projects by name or client name using the search input.
@@ -79,11 +71,12 @@ export default function ManagementProjects({
    * @param projectId The project to toggle.
    */
   const toggleProject = (projectId: string) => {
-    setSelectedProjectIds((current) =>
-      current.includes(projectId)
-        ? current.filter((id) => id !== projectId)
-        : [...current, projectId],
-    );
+    setSelectedProjectIds((current) => {
+      const base = current ?? initialSelectedProjectIds;
+      return base.includes(projectId)
+        ? base.filter((id) => id !== projectId)
+        : [...base, projectId];
+    });
   };
 
   /**
@@ -91,21 +84,16 @@ export default function ManagementProjects({
    */
   const onSubmit = async () => {
     try {
-      setSubmitting(true);
-
-      await memberService.managementProjectMembers(
-        member.id,
-        selectedProjectIds,
-        initialSelectedProjectIds,
-      );
+      await manageMutation.mutateAsync({
+        projectIds: currentSelectedIds,
+        initialProjectIds: initialSelectedProjectIds,
+      });
 
       toast.success(t("projects_updated"));
       dismissModal(true);
     } catch (error) {
       console.error(error);
       toast.error(t("could_not_update"));
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -144,7 +132,7 @@ export default function ManagementProjects({
               </li>
             ) : (
               filteredProjects.map((project) => {
-                const isSelected = selectedProjectIds.includes(project.id);
+                const isSelected = currentSelectedIds.includes(project.id);
 
                 return (
                   <li key={project.id}>

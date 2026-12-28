@@ -50,7 +50,7 @@ export default function TicketList({
         className,
       )}
     >
-      <div className="overflow-y-auto max-md:max-h-[min(24rem,70dvh)] md:min-h-0 md:flex-1 scrollbar-hidden">
+      <div className="overflow-y-auto max-md:max-h-[min(24rem,70dvh)] md:min-h-0 md:flex-1">
         {isLoading ? (
           <div className="flex justify-center py-10">
             <Spinner />

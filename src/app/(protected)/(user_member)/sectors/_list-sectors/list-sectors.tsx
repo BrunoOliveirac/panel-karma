@@ -19,7 +19,11 @@ import {
 } from "@/components/ui/table";
 import { Sector } from "@/lib/models/sector";
 import { useModal } from "@/lib/providers/modal-provider";
-import { SectorService } from "@/lib/services/sector.service";
+import {
+  useDeleteSectorMutation,
+  useSectorsQuery,
+  useToggleSectorStatusMutation,
+} from "@/lib/queries/sectors.queries";
 import { useTitle } from "@/lib/store/use-title-store";
 import { Lock, Pencil, Search, Trash, Unlock } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
@@ -41,17 +45,18 @@ export default function ListSectors() {
   const router = useRouter();
   const format = useFormatter();
   const { openModal } = useModal();
-  const isFirstLoad = useRef(true);
+  const handledDeepLinkRef = useRef<string | null>(null);
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
   const t = useTranslations("list_sectors");
   const sharedT = useTranslations("shared");
-  const [loading, setLoading] = useState(false);
   const setTitle = useTitle((state) => state.setTitle);
-  const [mainSectors, setMainSectors] = useState<Sector[]>([]);
-  const sectorService = useMemo(() => new SectorService(), []);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+
+  const { data: mainSectors = [], isLoading: loading } = useSectorsQuery();
+  const toggleStatusMutation = useToggleSectorStatusMutation();
+  const deleteSectorMutation = useDeleteSectorMutation();
 
   const selectedSectorIds = useMemo(() => [...selectedIds], [selectedIds]);
 
@@ -92,94 +97,57 @@ export default function ListSectors() {
   /**
    * Open the upsert sector modal.
    * @param sector The sector to edit.
-   * @param index The index of the sector in the list.
    */
   const openUpsertSectorModal = useCallback(
-    async (sector?: Sector): Promise<void> => {
-      if (sector && !isFirstLoad.current) {
+    async (sector?: Sector, skipPushParam = false): Promise<void> => {
+      if (sector && !skipPushParam) {
         const params = new URLSearchParams(searchParams.toString());
         params.set("sector", sector.id);
         router.push(`?${params.toString()}`);
       }
 
-      const newSector = (await openModal(UpsertSector, {
+      await openModal(UpsertSector, {
         sector,
-      })) as unknown as Sector;
+      });
 
       const newParams = new URLSearchParams(searchParams.toString());
       newParams.delete("sector");
       router.push(`?${newParams.toString()}`);
-
-      if (!newSector) return;
-
-      if (sector) {
-        const index = mainSectors.findIndex((c) => c.id === sector.id);
-        if (index < 0) return;
-
-        setMainSectors((sectors) => {
-          const newSectors = [...sectors];
-          newSectors[index] = newSector;
-          return newSectors;
-        });
-      } else {
-        setMainSectors(
-          [newSector, ...mainSectors].sort((prev, next) =>
-            prev.name.localeCompare(next.name),
-          ),
-        );
-      }
     },
-    [mainSectors, openModal, router, searchParams],
+    [openModal, router, searchParams],
   );
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        setTitle(t("sector_list"));
-        const sectors = await sectorService.getAllSectors();
-        setMainSectors(sectors);
-        const sector = searchParams.get("sector");
+    setTitle(t("sector_list"));
+  }, [setTitle, t]);
 
-        if (sector) {
-          const sectorIndex = sectors.findIndex((c) => c.id === sector);
-          openUpsertSectorModal(sectors[sectorIndex]);
-        }
+  useEffect(() => {
+    const sectorId = searchParams.get("sector");
+    if (!sectorId || !mainSectors.length) return;
+    if (handledDeepLinkRef.current === sectorId) return;
 
-        isFirstLoad.current = false;
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    }
+    const target = mainSectors.find((c) => c.id === sectorId);
+    if (!target) return;
 
-    if (!isFirstLoad.current) return;
-    loadData();
-  }, [sectorService, openUpsertSectorModal, searchParams, setTitle, t]);
+    handledDeepLinkRef.current = sectorId;
+    void openUpsertSectorModal(target, true);
+  }, [mainSectors, openUpsertSectorModal, searchParams]);
 
   /**
    * Toggle the status of a sector.
    * @param sector The sector to toggle.
    */
   const toogleSectorStatus = async (sector: Sector) => {
+    const nextActive = !sector.active;
+
     try {
-      const newSector = { ...sector, active: !sector.active };
-      await sectorService.upsertSector(newSector);
-
-      setMainSectors((sectors) => {
-        const newSectors = [...sectors];
-        const index = newSectors.findIndex((s) => s.id === sector.id);
-        newSectors[index].active = !sector.active;
-        return newSectors;
-      });
-
+      await toggleStatusMutation.mutateAsync(sector);
       toast.success(
-        t(`successfully_${newSector.active ? "activated" : "deactivated"}`),
+        t(`successfully_${nextActive ? "activated" : "deactivated"}`),
       );
     } catch (error) {
       console.error(error);
-      toast.error(t(`could_not_${!sector.active ? "activate" : "deactivate"}`));
+      toast.error(t(`could_not_${nextActive ? "activate" : "deactivate"}`));
     }
   };
 
@@ -203,12 +171,10 @@ export default function ListSectors() {
 
       if (!response?.isConfirmed) return;
 
-      await sectorService.deleteSector(sectorId);
+      await deleteSectorMutation.mutateAsync(sectorId);
       toast.success(t("sector_deleted"));
 
-      if (paginatedSectors.length === 1) setPage(page - 1);
-
-      setMainSectors((sectors) => sectors.filter((s) => s.id !== sectorId));
+      if (paginatedSectors.length === 1 && page > 1) setPage(page - 1);
     } catch (error) {
       console.error(error);
       toast.error(t("could_not_delete"));

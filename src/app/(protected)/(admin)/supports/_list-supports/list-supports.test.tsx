@@ -156,7 +156,9 @@ describe("ListSupports", () => {
 
   it("Should delete a support after confirmation", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: true });
-    getAllSupportsMock.mockResolvedValue(mockSupports(1));
+    getAllSupportsMock
+      .mockResolvedValueOnce(mockSupports(1))
+      .mockResolvedValue([]);
     renderWithProviders(<ListSupports />);
 
     await waitFor(
@@ -172,7 +174,9 @@ describe("ListSupports", () => {
   });
 
   it("Should deactivate support status", async () => {
-    getAllSupportsMock.mockResolvedValue(mockSupport(true));
+    getAllSupportsMock
+      .mockResolvedValueOnce(mockSupport(true))
+      .mockResolvedValue(mockSupport(false));
     renderWithProviders(<ListSupports />);
 
     await waitFor(() => {
@@ -188,13 +192,19 @@ describe("ListSupports", () => {
 
     expect(toggleStatusMock).toHaveBeenCalledWith("01");
 
-    expect(
-      within(supportRow).getByTestId("inactive-support-status"),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("support-row")).getByTestId(
+          "inactive-support-status",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 
   it("Should activate support status", async () => {
-    getAllSupportsMock.mockResolvedValue(mockSupport(false));
+    getAllSupportsMock
+      .mockResolvedValueOnce(mockSupport(false))
+      .mockResolvedValue(mockSupport(true));
     renderWithProviders(<ListSupports />);
 
     await waitFor(() => {
@@ -211,9 +221,13 @@ describe("ListSupports", () => {
 
     expect(toggleStatusMock).toHaveBeenCalledWith("01");
 
-    expect(
-      within(supportRow).getByTestId("active-support-status"),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("support-row")).getByTestId(
+          "active-support-status",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 
   it("Should cancel the deletion of a support", async () => {

@@ -8,10 +8,13 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { SpinnerButton } from "@/components/ui/spinner-button";
-import { Project } from "@/lib/models/project";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
+import {
+  useCreateMemberMutation,
+  useLinkMemberMutation,
+} from "@/lib/queries/members.queries";
+import { useActiveProjectsQuery } from "@/lib/queries/projects.queries";
 import { MemberService } from "@/lib/services/member.service";
-import { ProjectService } from "@/lib/services/project.service";
 import {
   CreateMemberForm,
   createMemberValidator,
@@ -28,13 +31,19 @@ export default function CreateMember({
 }: ModalInjectedProps<boolean>) {
   const sharedT = useTranslations("shared");
   const t = useTranslations("create_member");
-  const [loading, setLoading] = useState(true);
-  const [linking, setLinking] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [validating, setValidating] = useState(false);
   const memberService = useMemo(() => new MemberService(), []);
-  const projectService = useMemo(() => new ProjectService(), []);
   const [linkConfirmEmail, setLinkConfirmEmail] = useState<string | null>(null);
+
+  const {
+    data: projects = [],
+    isLoading: loading,
+    isError: loadError,
+  } = useActiveProjectsQuery();
+  const createMemberMutation = useCreateMemberMutation();
+  const linkMemberMutation = useLinkMemberMutation();
+  const submitting = validating || createMemberMutation.isPending;
+  const linking = linkMemberMutation.isPending;
 
   const {
     control,
@@ -52,22 +61,10 @@ export default function CreateMember({
   });
 
   useEffect(() => {
-    /** Load active projects available for assignment to the new member. */
-    async function loadProjects() {
-      try {
-        setLoading(true);
-        const activeProjects = await projectService.getAllActiveProjects();
-        setProjects(activeProjects);
-      } catch (error) {
-        console.error(error);
-        toast.error(t("could_not_load"));
-      } finally {
-        setLoading(false);
-      }
+    if (loadError) {
+      toast.error(t("could_not_load"));
     }
-
-    loadProjects();
-  }, [projectService, t]);
+  }, [loadError, t]);
 
   /**
    * Check email availability and prompt to link when the account already exists.
@@ -116,7 +113,7 @@ export default function CreateMember({
    */
   const onSubmit = async (data: CreateMemberForm) => {
     try {
-      setSubmitting(true);
+      setValidating(true);
       const emailIsValid = await validateEmail(data.email);
       if (!emailIsValid) return;
 
@@ -127,7 +124,7 @@ export default function CreateMember({
         email: data.email.trim().toLowerCase(),
       };
 
-      await memberService.createMember(payload);
+      await createMemberMutation.mutateAsync(payload);
       toast.success(t("member_created"));
 
       dismissModal(true);
@@ -135,7 +132,7 @@ export default function CreateMember({
       console.error(error);
       toast.error(t("could_not_create"));
     } finally {
-      setSubmitting(false);
+      setValidating(false);
     }
   };
 
@@ -144,15 +141,13 @@ export default function CreateMember({
     if (!linkConfirmEmail) return;
 
     try {
-      setLinking(true);
-      await memberService.linkMember(linkConfirmEmail);
+      await linkMemberMutation.mutateAsync(linkConfirmEmail);
       toast.success(t("member_linked"));
       dismissModal(true);
     } catch (error) {
       console.error(error);
       toast.error(t("could_not_link"));
     } finally {
-      setLinking(false);
       setLinkConfirmEmail(null);
     }
   };

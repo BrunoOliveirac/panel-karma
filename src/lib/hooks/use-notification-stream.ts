@@ -1,58 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
+import { registerSessionCleanup } from "../client/session";
 import {
   LatestNotificationsResponse,
   Notification,
 } from "../models/notification";
+import { notificationKeys } from "../queries/query-keys";
 import { NotificationService } from "../services/notification.service";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
+import { useCurrentUser } from "./use-auth";
 
 export type StreamNotificationPayload = {
   notification: Notification | null;
-  latestPromise: Promise<LatestNotificationsResponse>;
+  fetchLatest: () => Promise<LatestNotificationsResponse>;
 };
 
 const notificationService = new NotificationService();
-const listeners = new Set<() => void>();
 const streamListeners = new Set<(payload: StreamNotificationPayload) => void>();
 
 let eventSource: EventSource | null = null;
-let latestPromise: Promise<LatestNotificationsResponse> | null = null;
-let readAllLocally = false;
-const readIdsLocally = new Set<string>();
-
-function notify() {
-  listeners.forEach((listener) => listener());
-}
-
-function fetchLatestNotifications() {
-  const request = notificationService.getLatestNotifications().then((data) => {
-    if (latestPromise !== request) return data;
-
-    readAllLocally = false;
-    readIdsLocally.clear();
-    return data;
-  });
-
-  latestPromise = request;
-  notify();
-  return request;
-}
-
-function ensureLatestPromise() {
-  return latestPromise ?? fetchLatestNotifications();
-}
-
-function markNotificationReadLocally(notificationId: string) {
-  readIdsLocally.add(notificationId);
-  notify();
-}
-
-function markAllNotificationsReadLocally() {
-  readAllLocally = true;
-  notify();
-}
+let activeQueryClient: QueryClient | null = null;
 
 function parseStreamedNotification(data: string): Notification | null {
   if (!data?.trim()) return null;
@@ -81,12 +49,31 @@ function parseStreamedNotification(data: string): Notification | null {
   }
 }
 
+function fetchLatestThroughCache(): Promise<LatestNotificationsResponse> {
+  if (activeQueryClient) {
+    return activeQueryClient.fetchQuery({
+      queryKey: notificationKeys.latest(),
+      queryFn: () => notificationService.getLatestNotifications(),
+    });
+  }
+
+  return notificationService.getLatestNotifications();
+}
+
 function handleStreamEvent(event: MessageEvent<string>) {
   const notification = parseStreamedNotification(event.data);
-  const nextPromise = fetchLatestNotifications();
+
+  if (activeQueryClient) {
+    void activeQueryClient.invalidateQueries({
+      queryKey: notificationKeys.latest(),
+    });
+  }
 
   streamListeners.forEach((listener) =>
-    listener({ notification, latestPromise: nextPromise }),
+    listener({
+      notification,
+      fetchLatest: fetchLatestThroughCache,
+    }),
   );
 }
 
@@ -99,7 +86,8 @@ function subscribeToStreamNotification(
   };
 }
 
-function startNotificationStream() {
+function startNotificationStream(queryClient: QueryClient) {
+  activeQueryClient = queryClient;
   if (eventSource) return;
 
   eventSource = new EventSource("/api/notifications/stream");
@@ -107,65 +95,39 @@ function startNotificationStream() {
   eventSource.addEventListener("notification", handleStreamEvent);
 }
 
-function stopNotificationSession() {
+export function stopNotificationSession() {
   eventSource?.close();
   eventSource = null;
-  latestPromise = null;
-  readAllLocally = false;
-  readIdsLocally.clear();
+  activeQueryClient = null;
 }
 
-/**
- * Apply local read marks on top of the last fetched list, without replacing
- * the promise (which would remount the list through Suspense).
- */
-export function withLocalReadState(
-  data: LatestNotificationsResponse,
-): LatestNotificationsResponse {
-  if (!readAllLocally && readIdsLocally.size === 0) return data;
-
-  const notifications = data.notifications.map((notification) =>
-    notification.read || readAllLocally || readIdsLocally.has(notification.id)
-      ? { ...notification, read: true }
-      : notification,
-  );
-
-  return {
-    notifications,
-    hasUnreadNotifications: notifications.some(
-      (notification) => !notification.read,
-    ),
-  };
-}
-
-useLoggedUserStore.subscribe((state) => {
-  if (!state.user) stopNotificationSession();
-});
+registerSessionCleanup(stopNotificationSession);
 
 /**
- * Keep a single notifications request and SSE connection for the session.
+ * Keep a single notifications SSE connection for the session and sync incoming
+ * events directly with React Query.
  */
 export function useNotificationStream() {
-  const user = useLoggedUserStore((state) => state.user);
-  const [, setRevision] = useState(0);
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      stopNotificationSession();
+      return;
+    }
 
-    startNotificationStream();
+    startNotificationStream(queryClient);
+  }, [queryClient, user]);
 
-    const listener = () => setRevision((revision) => revision + 1);
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }, [user]);
+  const refreshNotifications = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: notificationKeys.latest(),
+    });
+  }, [queryClient]);
 
   return {
-    notificationsPromise: user ? ensureLatestPromise() : null,
-    refreshNotifications: fetchLatestNotifications,
-    markNotificationReadLocally,
-    markAllNotificationsReadLocally,
+    refreshNotifications,
     subscribeToStreamNotification,
   };
 }

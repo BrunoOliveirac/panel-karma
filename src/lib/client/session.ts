@@ -1,12 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { useLoggedUserStore } from "../store/use-logged-user-store";
 
 type SessionExpiredListener = () => void;
+type SessionCleanup = () => void;
 
 let registeredQueryClient: QueryClient | null = null;
 let sessionExpiredListener: SessionExpiredListener | null = null;
 let inFlightUnauthorized: Promise<void> | null = null;
 let sessionExpiredNotified = false;
+const sessionCleanups = new Set<SessionCleanup>();
 
 /**
  * Registers the active React Query client created by QueryProvider so
@@ -23,7 +24,32 @@ export function registerQueryClient(client: QueryClient): () => void {
 }
 
 /**
- * Registers a UI listener (e.g. from useAuth) to display the
+ * Registers a cleanup callback (such as closing SSE streams) to run whenever
+ * the client session ends via logout, inactivity, or a definitive 401.
+ */
+export function registerSessionCleanup(cleanup: SessionCleanup): () => void {
+  sessionCleanups.add(cleanup);
+
+  return () => {
+    sessionCleanups.delete(cleanup);
+  };
+}
+
+/**
+ * Runs every registered session cleanup callback.
+ */
+export function runSessionCleanups(): void {
+  sessionCleanups.forEach((cleanup) => {
+    try {
+      cleanup();
+    } catch {
+      // Ignore cleanup errors during teardown.
+    }
+  });
+}
+
+/**
+ * Registers a UI listener (e.g. from useAuthSession) to display the
  * SessionExpiredDialog when an active session receives a 401.
  */
 export function registerSessionExpiredListener(
@@ -70,7 +96,7 @@ export function handleUnauthorizedSession(): Promise<void> {
   }
 
   const promise = (async () => {
-    useLoggedUserStore.getState().setUser(null);
+    runSessionCleanups();
     registeredQueryClient?.clear();
 
     try {

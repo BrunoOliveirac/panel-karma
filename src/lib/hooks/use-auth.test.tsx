@@ -9,9 +9,8 @@ import {
   resetUnauthorizedSession,
 } from "@/lib/client/session";
 import { UserTypeEnum } from "@/lib/enums/user-type.enum";
-import { clearMockLoggedUser } from "@/lib/mocks/logged-user.mock";
-import { useLoggedUserStore } from "@/lib/store/use-logged-user-store";
-import { useAuth } from "./use-auth";
+import { authKeys } from "@/lib/queries/query-keys";
+import { useAuthSession, useCurrentUser } from "./use-auth";
 
 const getProfileMock = jest.fn();
 const replaceMock = jest.fn();
@@ -39,18 +38,20 @@ const user = {
   type: UserTypeEnum.USER,
 };
 
-describe("useAuth", () => {
+describe("useAuthSession & useCurrentUser", () => {
   const fetchMock = jest.fn();
 
-  const wrapper = ({ children }: { children: ReactNode }) => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    return createElement(
-      QueryClientProvider,
-      { client: queryClient },
-      children,
-    );
+  const createWrapper = (queryClient?: QueryClient) => {
+    const client =
+      queryClient ??
+      new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+
+    const Wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+
+    return { client, Wrapper };
   };
 
   beforeEach(() => {
@@ -60,27 +61,35 @@ describe("useAuth", () => {
     fetchMock.mockResolvedValue({ ok: true });
     global.fetch = fetchMock as unknown as typeof fetch;
     getProfileMock.mockResolvedValue(user);
-    clearMockLoggedUser();
   });
 
   afterEach(() => {
     resetUnauthorizedSession();
   });
 
-  it("loads the profile into the store", async () => {
-    const { result } = renderHook(() => useAuth(), { wrapper });
+  it("loads the profile into the React Query cache and exposes it via useCurrentUser", async () => {
+    const { client, Wrapper } = createWrapper();
+    const { result } = renderHook(
+      () => ({
+        session: useAuthSession(),
+        currentUser: useCurrentUser(),
+      }),
+      { wrapper: Wrapper },
+    );
 
     await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
+      expect(result.current.session.isSuccess).toBe(true);
     });
 
-    expect(result.current.data?.user).toEqual(user);
-    expect(useLoggedUserStore.getState().user).toEqual(user);
+    expect(result.current.session.data?.user).toEqual(user);
+    expect(result.current.currentUser).toEqual(user);
+    expect(client.getQueryData(authKeys.all)).toEqual({ user, locale: "en" });
   });
 
   it("redirects a user away from a path they cannot access", async () => {
     pathname = "/dashboard";
-    renderHook(() => useAuth(), { wrapper });
+    const { Wrapper } = createWrapper();
+    renderHook(() => useAuthSession(), { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith("/home");
@@ -88,7 +97,8 @@ describe("useAuth", () => {
   });
 
   it("does not redirect when the path is allowed", async () => {
-    renderHook(() => useAuth(), { wrapper });
+    const { Wrapper } = createWrapper();
+    renderHook(() => useAuthSession(), { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(getProfileMock).toHaveBeenCalled();
@@ -103,7 +113,10 @@ describe("useAuth", () => {
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
 
-    renderHook(() => useAuth(), { wrapper });
+    const { client, Wrapper } = createWrapper();
+    const clearSpy = jest.spyOn(client, "clear");
+
+    renderHook(() => useAuthSession(), { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
@@ -113,21 +126,16 @@ describe("useAuth", () => {
       expect(replaceMock).toHaveBeenCalledWith("/login");
     });
 
-    expect(useLoggedUserStore.getState().user).toBeNull();
+    expect(clearSpy).toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
 
   it("opens sessionExpired state when an active session receives a 401 and redirects on acknowledge", async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    const clearSpy = jest.spyOn(queryClient, "clear");
-    const unregister = registerQueryClient(queryClient);
+    const { client, Wrapper } = createWrapper();
+    const clearSpy = jest.spyOn(client, "clear");
+    const unregister = registerQueryClient(client);
 
-    const customWrapper = ({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client: queryClient }, children);
-
-    const { result } = renderHook(() => useAuth(), { wrapper: customWrapper });
+    const { result } = renderHook(() => useAuthSession(), { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(result.current.isSuccess).toBe(true);
@@ -138,7 +146,6 @@ describe("useAuth", () => {
     });
 
     expect(result.current.sessionExpired).toBe(true);
-    expect(useLoggedUserStore.getState().user).toBeNull();
     expect(clearSpy).toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
       method: "POST",
