@@ -42,9 +42,26 @@ jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
+import { useSyncExternalStore } from "react";
+
+let currentSearchParams = new URLSearchParams();
+const searchParamsListeners = new Set<() => void>();
+const routerPushMock = jest.fn((url: string) => {
+  const query = url.includes("?") ? url.split("?")[1] : "";
+  currentSearchParams = new URLSearchParams(query);
+  searchParamsListeners.forEach((listener) => listener());
+});
+
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
-  useSearchParams: () => ({ get: jest.fn() }),
+  useRouter: () => ({ push: routerPushMock }),
+  useSearchParams: () =>
+    useSyncExternalStore(
+      (listener) => {
+        searchParamsListeners.add(listener);
+        return () => searchParamsListeners.delete(listener);
+      },
+      () => currentSearchParams,
+    ),
 }));
 
 jest.mock("@/lib/services/project.service", () => {
@@ -126,6 +143,8 @@ const mockProject = (active: boolean) => [
 
 describe("ListProjects", () => {
   beforeEach(() => {
+    currentSearchParams = new URLSearchParams();
+    routerPushMock.mockClear();
     getAllClientsMock.mockResolvedValue([]);
   });
 
@@ -466,5 +485,23 @@ describe("ListProjects", () => {
 
     await userEvent.click(screen.getByTestId("create-project"));
     expect(await screen.findByText("project_details")).toBeInTheDocument();
+  });
+
+  it("Should open the project's edit modal only once even when URL search params update", async () => {
+    getAllProjectsMock.mockResolvedValue(mockProjects(1));
+    renderWithProviders(<ListProjects />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Project 01")).toBeInTheDocument();
+    });
+
+    const editButton = document.querySelector(
+      '[data-slot="edit-project-01"]',
+    ) as HTMLElement;
+    await userEvent.click(editButton);
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    });
   });
 });

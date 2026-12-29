@@ -1,3 +1,5 @@
+"use client";
+
 import { useAuth } from "@/lib/hooks/use-auth";
 import { useLocale } from "@/lib/hooks/use-locale";
 import { useLogout } from "@/lib/hooks/use-logout";

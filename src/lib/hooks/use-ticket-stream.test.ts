@@ -230,4 +230,16 @@ describe("useTicketStream", () => {
     expect(MockEventSource.instances).toHaveLength(2);
     expect(MockEventSource.instances[1]?.url).toBe("/api/tickets/stream");
   });
+
+  it("closes the stream only after the last consumer unmounts", () => {
+    const first = renderHook(() => useTicketStream(), { wrapper });
+    const second = renderHook(() => useTicketStream(), { wrapper });
+    const source = MockEventSource.instances[0];
+
+    first.unmount();
+    expect(source.close).not.toHaveBeenCalled();
+
+    second.unmount();
+    expect(source.close).toHaveBeenCalledTimes(1);
+  });
 });

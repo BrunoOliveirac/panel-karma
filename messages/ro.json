@@ -463,5 +463,14 @@
     "could_not_update": "Nu s-a putut actualiza profilul!",
     "could_not_update_avatar": "Nu s-a putut actualiza avatarul!",
     "could_not_remove_avatar": "Nu s-a putut elimina avatarul!"
+  },
+  "error_pages": {
+    "not_found_title": "Pagina nu a fost găsită",
+    "not_found_description": "Pagina pe care o cauți nu există sau a fost mutată.",
+    "back_home": "Înapoi la început",
+    "error_title": "Ceva nu a mers bine",
+    "error_description": "A apărut o eroare neașteptată la încărcarea acestei pagini. Te rugăm să încerci din nou.",
+    "try_again": "Încearcă din nou",
+    "loading": "Se încarcă..."
   }
 }

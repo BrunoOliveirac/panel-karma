@@ -463,5 +463,14 @@
     "could_not_update": "¡No se pudo actualizar el perfil!",
     "could_not_update_avatar": "¡No se pudo actualizar el avatar!",
     "could_not_remove_avatar": "¡No se pudo eliminar el avatar!"
+  },
+  "error_pages": {
+    "not_found_title": "Página no encontrada",
+    "not_found_description": "La página que buscas no existe o ha sido movida.",
+    "back_home": "Volver al inicio",
+    "error_title": "Algo salió mal",
+    "error_description": "Ocurrió un error inesperado al cargar esta página. Inténtalo de nuevo.",
+    "try_again": "Intentar de nuevo",
+    "loading": "Cargando..."
   }
 }

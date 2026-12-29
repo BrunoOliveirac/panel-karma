@@ -194,4 +194,16 @@ describe("useNotificationStream", () => {
 
     expect(listener).not.toHaveBeenCalled();
   });
+
+  it("closes the notification stream only after the last consumer unmounts", () => {
+    const first = renderHook(() => useNotificationStream(), { wrapper });
+    const second = renderHook(() => useNotificationStream(), { wrapper });
+    const source = MockEventSource.instances[0];
+
+    first.unmount();
+    expect(source.close).not.toHaveBeenCalled();
+
+    second.unmount();
+    expect(source.close).toHaveBeenCalledTimes(1);
+  });
 });

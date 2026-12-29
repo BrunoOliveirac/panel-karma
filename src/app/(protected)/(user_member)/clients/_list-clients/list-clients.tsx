@@ -55,6 +55,7 @@ export default function ListClients() {
   const pageSize = 10;
   const router = useRouter();
   const handledDeepLinkRef = useRef<string | null>(null);
+  const isModalOpenRef = useRef(false);
   const { openModal } = useModal();
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
@@ -142,13 +143,21 @@ export default function ListClients() {
    */
   const openUpsertClientModal = useCallback(
     async (client?: Client, skipPushParam = false): Promise<void> => {
+      if (isModalOpenRef.current) return;
+      isModalOpenRef.current = true;
+
       if (client && !skipPushParam) {
+        handledDeepLinkRef.current = client.id;
         const params = new URLSearchParams(searchParams.toString());
         params.set("client", client.id);
         router.push(`?${params.toString()}`);
       }
 
-      await openModal(UpsertClient, { client }, { className: "!p-0" });
+      try {
+        await openModal(UpsertClient, { client }, { className: "!p-0" });
+      } finally {
+        isModalOpenRef.current = false;
+      }
 
       const newParams = new URLSearchParams(searchParams.toString());
       newParams.delete("client");
@@ -163,7 +172,12 @@ export default function ListClients() {
 
   useEffect(() => {
     const clientId = searchParams.get("client");
-    if (!clientId || !mainClients.length) return;
+    if (!clientId) {
+      if (!isModalOpenRef.current) handledDeepLinkRef.current = null;
+      return;
+    }
+
+    if (!mainClients.length) return;
     if (handledDeepLinkRef.current === clientId) return;
 
     const target = mainClients.find((c) => c.id === clientId);

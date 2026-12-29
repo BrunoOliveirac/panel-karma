@@ -32,9 +32,26 @@ jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
+import { useSyncExternalStore } from "react";
+
+let currentSearchParams = new URLSearchParams();
+const searchParamsListeners = new Set<() => void>();
+const routerPushMock = jest.fn((url: string) => {
+  const query = url.includes("?") ? url.split("?")[1] : "";
+  currentSearchParams = new URLSearchParams(query);
+  searchParamsListeners.forEach((listener) => listener());
+});
+
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
-  useSearchParams: () => ({ get: jest.fn() }),
+  useRouter: () => ({ push: routerPushMock }),
+  useSearchParams: () =>
+    useSyncExternalStore(
+      (listener) => {
+        searchParamsListeners.add(listener);
+        return () => searchParamsListeners.delete(listener);
+      },
+      () => currentSearchParams,
+    ),
 }));
 
 jest.mock("@/lib/services/client.service", () => {
@@ -85,6 +102,10 @@ const mockClients = (count = 15) => {
 };
 
 describe("ListClients", () => {
+  beforeEach(() => {
+    currentSearchParams = new URLSearchParams();
+    routerPushMock.mockClear();
+  });
   it("Should show an empty list", async () => {
     getAllClientsMock.mockResolvedValue([]);
     getAllActiveSectorsMock.mockResolvedValue([]);
@@ -391,17 +412,19 @@ describe("ListClients", () => {
     expect(await screen.findByText("client_details")).toBeInTheDocument();
   });
 
-  it("Should open the client's edit modal", async () => {
+  it("Should open the client's edit modal only once even when URL search params update", async () => {
     getAllClientsMock.mockResolvedValue(mockClients(1));
     getAllActiveSectorsMock.mockResolvedValue([]);
     renderWithProviders(<ListClients />);
 
-    await waitFor(async () => {
-      const clientCard = screen.getAllByTestId("client-card")[0];
-      await userEvent.click(clientCard);
+    await waitFor(() => {
+      expect(screen.getAllByTestId("client-card")).toHaveLength(1);
     });
 
+    await userEvent.click(screen.getAllByTestId("client-card")[0]);
+
     expect(await screen.findByTestId("copy-link")).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
   it("Should display client cover image when available", async () => {

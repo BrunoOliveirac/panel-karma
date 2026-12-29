@@ -47,6 +47,7 @@ export default function ListSupports() {
   const format = useFormatter();
   const { openModal } = useModal();
   const handledDeepLinkRef = useRef<string | null>(null);
+  const isModalOpenRef = useRef(false);
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
@@ -80,15 +81,23 @@ export default function ListSupports() {
 
   const openUpsertSupportModal = useCallback(
     async (support?: Support, skipPushParam = false): Promise<void> => {
+      if (isModalOpenRef.current) return;
+      isModalOpenRef.current = true;
+
       if (support && !skipPushParam) {
+        handledDeepLinkRef.current = support.id;
         const params = new URLSearchParams(searchParams.toString());
         params.set("support", support.id);
         router.push(`?${params.toString()}`);
       }
 
-      await openModal(UpsertSupport, {
-        support,
-      });
+      try {
+        await openModal(UpsertSupport, {
+          support,
+        });
+      } finally {
+        isModalOpenRef.current = false;
+      }
 
       const newParams = new URLSearchParams(searchParams.toString());
       newParams.delete("support");
@@ -111,7 +120,12 @@ export default function ListSupports() {
 
   useEffect(() => {
     const supportId = searchParams.get("support");
-    if (!supportId || !mainSupports.length) return;
+    if (!supportId) {
+      if (!isModalOpenRef.current) handledDeepLinkRef.current = null;
+      return;
+    }
+
+    if (!mainSupports.length) return;
     if (handledDeepLinkRef.current === supportId) return;
 
     const target = mainSupports.find((s) => s.id === supportId);

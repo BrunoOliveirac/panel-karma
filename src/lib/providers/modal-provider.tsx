@@ -3,7 +3,9 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
+  useMemo,
   useState,
   ReactNode,
   ComponentType,
@@ -85,30 +87,33 @@ const SIZE_CLASSES: Record<ModalSize, string> = {
 export function ModalProvider({ children }: { children: ReactNode }) {
   const [modals, setModals] = useState<ModalInstance[]>([]);
 
-  const closeAll = () => {
+  const closeAll = useCallback(() => {
     setModals([]);
-  };
+  }, []);
 
-  const openModal = <TProps extends object, TResult = unknown>(
-    component: ComponentType<TProps & ModalInjectedProps<TResult>>,
-    props?: Record<string, unknown> | undefined,
-    options?: ModalOptions,
-  ): Promise<TResult> => {
-    return new Promise<TResult>((resolve, reject) => {
-      const id = Date.now() + Math.random();
+  const openModal = useCallback(
+    <TProps extends object, TResult = unknown>(
+      component: ComponentType<TProps & ModalInjectedProps<TResult>>,
+      props?: Record<string, unknown> | undefined,
+      options?: ModalOptions,
+    ): Promise<TResult> => {
+      return new Promise<TResult>((resolve, reject) => {
+        const id = Date.now() + Math.random();
 
-      const modal: ModalInstance = {
-        id,
-        component,
-        props,
-        options,
-        resolve,
-        reject,
-      };
+        const modal: ModalInstance = {
+          id,
+          component,
+          props,
+          options,
+          resolve,
+          reject,
+        };
 
-      setModals((prev) => [...prev, modal]);
-    });
-  };
+        setModals((prev) => [...prev, modal]);
+      });
+    },
+    [],
+  );
 
   const closeModal = (id: number, result?: unknown) => {
     setModals((prev) => {
@@ -130,8 +135,13 @@ export function ModalProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const contextValue = useMemo(
+    () => ({ openModal, closeAll }),
+    [openModal, closeAll],
+  );
+
   return (
-    <ModalContext.Provider value={{ openModal, closeAll }}>
+    <ModalContext.Provider value={contextValue}>
       {children}
 
       {modals.map((modal) => {

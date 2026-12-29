@@ -54,10 +54,44 @@ const securityHeaders = [
   },
 ];
 
+function buildImageRemotePatterns(): NonNullable<
+  NextConfig["images"]
+>["remotePatterns"] {
+  const patterns: NonNullable<NextConfig["images"]>["remotePatterns"] = [];
+  const seen = new Set<string>();
+
+  for (const rawUrl of [process.env.NEXT_PUBLIC_API_URL, process.env.API_URL]) {
+    if (!rawUrl) continue;
+
+    try {
+      const parsed = new URL(rawUrl);
+      const protocol = parsed.protocol.replace(":", "");
+      if (protocol !== "http" && protocol !== "https") continue;
+
+      const key = `${protocol}://${parsed.hostname}:${parsed.port}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      patterns.push({
+        protocol,
+        hostname: parsed.hostname,
+        ...(parsed.port ? { port: parsed.port } : {}),
+      });
+    } catch {
+      // Ignore malformed env values
+    }
+  }
+
+  return patterns;
+}
+
 const nextConfig: NextConfig = {
   /* config options here */
-  reactStrictMode: false,
+  reactStrictMode: true,
   output: "standalone",
+  images: {
+    remotePatterns: buildImageRemotePatterns(),
+  },
   async headers() {
     return [
       {

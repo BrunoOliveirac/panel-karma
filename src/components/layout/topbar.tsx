@@ -1,3 +1,5 @@
+"use client";
+
 import { UserRouteMap, UserTypeEnum } from "@/lib/enums/user-type.enum";
 import { useAuth } from "@/lib/hooks/use-auth";
 import { useTitle } from "@/lib/store/use-title-store";
@@ -30,15 +32,17 @@ export default function Topbar() {
       <div className="flex items-center gap-3">
         {data?.user.type !== UserTypeEnum.ADMIN ? <UserNotification /> : null}
 
-        {resolvedTheme === "dark" ? (
-          <button className="cursor-pointer" onClick={() => setTheme("light")}>
-            <Moon className="text-primary" size={20} />
-          </button>
-        ) : (
-          <button className="cursor-pointer" onClick={() => setTheme("dark")}>
-            <Sun className="text-primary" size={20} />
-          </button>
-        )}
+        <button
+          type="button"
+          className="cursor-pointer"
+          aria-label="Toggle theme"
+          onClick={() =>
+            setTheme(resolvedTheme === "dark" ? "light" : "dark")
+          }
+        >
+          <Moon className="hidden dark:block text-primary" size={20} />
+          <Sun className="block dark:hidden text-primary" size={20} />
+        </button>
 
         {data && (
           <UserAvatar

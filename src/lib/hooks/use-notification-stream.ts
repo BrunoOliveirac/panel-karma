@@ -21,6 +21,7 @@ const streamListeners = new Set<(payload: StreamNotificationPayload) => void>();
 
 let eventSource: EventSource | null = null;
 let activeQueryClient: QueryClient | null = null;
+let activeConsumers = 0;
 
 function parseStreamedNotification(data: string): Notification | null {
   if (!data?.trim()) return null;
@@ -95,10 +96,23 @@ function startNotificationStream(queryClient: QueryClient) {
   eventSource.addEventListener("notification", handleStreamEvent);
 }
 
+function acquireNotificationStream(queryClient: QueryClient) {
+  activeConsumers += 1;
+  startNotificationStream(queryClient);
+}
+
+function releaseNotificationStream() {
+  activeConsumers = Math.max(0, activeConsumers - 1);
+  if (activeConsumers === 0) {
+    stopNotificationSession();
+  }
+}
+
 export function stopNotificationSession() {
   eventSource?.close();
   eventSource = null;
   activeQueryClient = null;
+  activeConsumers = 0;
 }
 
 registerSessionCleanup(stopNotificationSession);
@@ -117,7 +131,10 @@ export function useNotificationStream() {
       return;
     }
 
-    startNotificationStream(queryClient);
+    acquireNotificationStream(queryClient);
+    return () => {
+      releaseNotificationStream();
+    };
   }, [queryClient, user]);
 
   const refreshNotifications = useCallback(() => {

@@ -68,6 +68,7 @@ export default function ListProjects() {
   const format = useFormatter();
   const { openModal } = useModal();
   const handledDeepLinkRef = useRef<string | null>(null);
+  const isModalOpenRef = useRef(false);
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
@@ -192,15 +193,23 @@ export default function ListProjects() {
    */
   const openUpsertProjectModal = useCallback(
     async (project?: Project, skipPushParam = false): Promise<void> => {
+      if (isModalOpenRef.current) return;
+      isModalOpenRef.current = true;
+
       if (project && !skipPushParam) {
+        handledDeepLinkRef.current = project.id;
         const params = new URLSearchParams(searchParams.toString());
         params.set("project", project.id);
         router.push(`?${params.toString()}`);
       }
 
-      await openModal(UpsertProject, {
-        project,
-      });
+      try {
+        await openModal(UpsertProject, {
+          project,
+        });
+      } finally {
+        isModalOpenRef.current = false;
+      }
 
       const newParams = new URLSearchParams(searchParams.toString());
       newParams.delete("project");
@@ -215,7 +224,12 @@ export default function ListProjects() {
 
   useEffect(() => {
     const projectId = searchParams.get("project");
-    if (!projectId || !mainProjects.length) return;
+    if (!projectId) {
+      if (!isModalOpenRef.current) handledDeepLinkRef.current = null;
+      return;
+    }
+
+    if (!mainProjects.length) return;
     if (handledDeepLinkRef.current === projectId) return;
 
     const target = mainProjects.find((p) => p.id === projectId);

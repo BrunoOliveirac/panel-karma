@@ -1,42 +1,46 @@
 import { UserTypeEnum } from "@/lib/enums/user-type.enum";
-import { useAuthSession } from "@/lib/hooks/use-auth";
-import { renderWithProviders } from "@/lib/mocks/render-with-providers.mock";
-import { screen } from "@testing-library/react";
+import { authKeys } from "@/lib/queries/query-keys";
+import { getServerAuth } from "@/lib/server/server-auth";
+import { DehydratedState } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import { redirect } from "next/navigation";
 import ProtectedLayout from "./layout";
 
-const acknowledgeSessionExpired = jest.fn();
-let pathname = "/clients";
+let capturedHydrationState: DehydratedState | undefined;
 
 jest.mock("next/navigation", () => ({
-  usePathname: () => pathname,
-}));
-
-jest.mock("@/lib/hooks/use-inactivity-logout", () => ({
-  useInactivityLogout: jest.fn(),
-}));
-
-jest.mock("@/components/layout/sidebar", () => ({
-  __esModule: true,
-  default: () => <div data-slot="sidebar" />,
-}));
-
-jest.mock("@/components/layout/topbar", () => ({
-  __esModule: true,
-  default: () => <div data-slot="topbar" />,
-}));
-
-jest.mock(
-  "@/components/global/session-expired-dialog/session-expired-dialog",
-  () => ({
-    __esModule: true,
-    default: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
-      open ? (
-        <button type="button" data-slot="session-expired" onClick={onClose}>
-          expired
-        </button>
-      ) : null,
+  redirect: jest.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
   }),
-);
+}));
+
+jest.mock("@/lib/server/server-auth", () => ({
+  getServerAuth: jest.fn(),
+}));
+
+jest.mock("@tanstack/react-query", () => {
+  const actual = jest.requireActual("@tanstack/react-query");
+  return {
+    ...actual,
+    HydrationBoundary: ({
+      state,
+      children,
+    }: {
+      state: DehydratedState;
+      children: React.ReactNode;
+    }) => {
+      capturedHydrationState = state;
+      return <div data-slot="hydration-boundary">{children}</div>;
+    },
+  };
+});
+
+jest.mock("./protected-shell", () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => (
+    <div data-slot="protected-shell">{children}</div>
+  ),
+}));
 
 const user = {
   id: "01",
@@ -45,91 +49,49 @@ const user = {
   type: UserTypeEnum.USER,
 };
 
-describe("ProtectedLayout", () => {
-  it("shows a loading state while auth is pending", () => {
-    jest.mocked(useAuthSession).mockReturnValue({
-      data: undefined,
-      isLoading: true,
-      isError: false,
-      isSuccess: false,
-      sessionExpired: false,
-      acknowledgeSessionExpired,
-      refetch: jest.fn(),
-    } as unknown as ReturnType<typeof useAuthSession>);
-
-    renderWithProviders(
-      <ProtectedLayout>
-        <p>secret</p>
-      </ProtectedLayout>,
-    );
-
-    expect(screen.getByAltText("logo")).toBeInTheDocument();
-    expect(screen.queryByText("secret")).not.toBeInTheDocument();
+describe("ProtectedLayout (Server Component)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    capturedHydrationState = undefined;
   });
 
-  it("shows the session expired dialog", () => {
-    jest.mocked(useAuthSession).mockReturnValue({
-      data: { locale: "en", user },
-      isLoading: false,
-      isError: false,
-      isSuccess: true,
-      sessionExpired: true,
-      acknowledgeSessionExpired,
-      refetch: jest.fn(),
-    } as unknown as ReturnType<typeof useAuthSession>);
+  it("redirects to /login when server auth is unauthenticated", async () => {
+    jest
+      .mocked(getServerAuth)
+      .mockResolvedValue({ status: "unauthenticated" });
 
-    renderWithProviders(
-      <ProtectedLayout>
-        <p>secret</p>
-      </ProtectedLayout>,
-    );
-
-    expect(screen.getByTestId("session-expired")).toBeInTheDocument();
-    expect(screen.queryByText("secret")).not.toBeInTheDocument();
+    await expect(
+      ProtectedLayout({ children: <p>secret</p> }),
+    ).rejects.toThrow("NEXT_REDIRECT:/login");
+    expect(redirect).toHaveBeenCalledWith("/login");
   });
 
-  it("renders the shell when the user can access the route", () => {
-    pathname = "/clients";
-    jest.mocked(useAuthSession).mockReturnValue({
-      data: { locale: "en", user },
-      isLoading: false,
-      isError: false,
-      isSuccess: true,
-      sessionExpired: false,
-      acknowledgeSessionExpired,
-      refetch: jest.fn(),
-    } as unknown as ReturnType<typeof useAuthSession>);
+  it("hydrates the auth query in HydrationBoundary when authenticated", async () => {
+    jest.mocked(getServerAuth).mockResolvedValue({
+      status: "authenticated",
+      auth: { user, locale: "pt-br" },
+    });
 
-    renderWithProviders(
-      <ProtectedLayout>
-        <p>secret</p>
-      </ProtectedLayout>,
-    );
+    const element = await ProtectedLayout({ children: <p>secret</p> });
+    render(element);
 
-    expect(screen.getByTestId("sidebar")).toBeInTheDocument();
-    expect(screen.getByTestId("topbar")).toBeInTheDocument();
+    expect(screen.getByTestId("hydration-boundary")).toBeInTheDocument();
+    expect(screen.getByTestId("protected-shell")).toBeInTheDocument();
     expect(screen.getByText("secret")).toBeInTheDocument();
+
+    const authQuery = capturedHydrationState?.queries.find(
+      (q) => JSON.stringify(q.queryKey) === JSON.stringify(authKeys.all),
+    );
+    expect(authQuery?.state.data).toEqual({ user, locale: "pt-br" });
   });
 
-  it("keeps showing the loader when the route is not allowed", () => {
-    pathname = "/dashboard";
-    jest.mocked(useAuthSession).mockReturnValue({
-      data: { locale: "en", user },
-      isLoading: false,
-      isError: false,
-      isSuccess: true,
-      sessionExpired: false,
-      acknowledgeSessionExpired,
-      refetch: jest.fn(),
-    } as unknown as ReturnType<typeof useAuthSession>);
+  it("renders empty HydrationBoundary when access token needs client BFF refresh", async () => {
+    jest.mocked(getServerAuth).mockResolvedValue({ status: "needs_refresh" });
 
-    renderWithProviders(
-      <ProtectedLayout>
-        <p>secret</p>
-      </ProtectedLayout>,
-    );
+    const element = await ProtectedLayout({ children: <p>secret</p> });
+    render(element);
 
-    expect(screen.getByAltText("logo")).toBeInTheDocument();
-    expect(screen.queryByText("secret")).not.toBeInTheDocument();
+    expect(screen.getByTestId("protected-shell")).toBeInTheDocument();
+    expect(capturedHydrationState?.queries).toHaveLength(0);
   });
 });

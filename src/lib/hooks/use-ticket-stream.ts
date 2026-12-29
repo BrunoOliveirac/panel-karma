@@ -14,6 +14,7 @@ const resyncListeners = new Set<() => void>();
 let eventSource: EventSource | null = null;
 let hasOpened = false;
 let activeQueryClient: QueryClient | null = null;
+let activeConsumers = 0;
 
 const TICKET_STATUSES = new Set<string>(Object.values(TicketStatusEnum));
 
@@ -97,25 +98,32 @@ function startTicketStream(queryClient: QueryClient) {
   eventSource.addEventListener("ticket", handleStreamEvent);
 }
 
+function acquireTicketStream(queryClient: QueryClient) {
+  activeConsumers += 1;
+  startTicketStream(queryClient);
+}
+
+function releaseTicketStream() {
+  activeConsumers = Math.max(0, activeConsumers - 1);
+  if (activeConsumers === 0) stopTicketSession();
+}
+
 export function stopTicketSession() {
   eventSource?.close();
   eventSource = null;
   hasOpened = false;
   activeQueryClient = null;
+  activeConsumers = 0;
 }
 
 function subscribeToTicket(listener: (event: TicketStreamEvent) => void) {
   ticketListeners.add(listener);
-  return () => {
-    ticketListeners.delete(listener);
-  };
+  return () => ticketListeners.delete(listener);
 }
 
 function subscribeToResync(listener: () => void) {
   resyncListeners.add(listener);
-  return () => {
-    resyncListeners.delete(listener);
-  };
+  return () => resyncListeners.delete(listener);
 }
 
 registerSessionCleanup(stopTicketSession);
@@ -134,7 +142,10 @@ export function useTicketStream() {
       return;
     }
 
-    startTicketStream(queryClient);
+    acquireTicketStream(queryClient);
+    return () => {
+      releaseTicketStream();
+    };
   }, [queryClient, user]);
 
   return { subscribeToTicket, subscribeToResync };

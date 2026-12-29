@@ -46,6 +46,7 @@ export default function ListSectors() {
   const format = useFormatter();
   const { openModal } = useModal();
   const handledDeepLinkRef = useRef<string | null>(null);
+  const isModalOpenRef = useRef(false);
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
@@ -100,15 +101,23 @@ export default function ListSectors() {
    */
   const openUpsertSectorModal = useCallback(
     async (sector?: Sector, skipPushParam = false): Promise<void> => {
+      if (isModalOpenRef.current) return;
+      isModalOpenRef.current = true;
+
       if (sector && !skipPushParam) {
+        handledDeepLinkRef.current = sector.id;
         const params = new URLSearchParams(searchParams.toString());
         params.set("sector", sector.id);
         router.push(`?${params.toString()}`);
       }
 
-      await openModal(UpsertSector, {
-        sector,
-      });
+      try {
+        await openModal(UpsertSector, {
+          sector,
+        });
+      } finally {
+        isModalOpenRef.current = false;
+      }
 
       const newParams = new URLSearchParams(searchParams.toString());
       newParams.delete("sector");
@@ -123,7 +132,12 @@ export default function ListSectors() {
 
   useEffect(() => {
     const sectorId = searchParams.get("sector");
-    if (!sectorId || !mainSectors.length) return;
+    if (!sectorId) {
+      if (!isModalOpenRef.current) handledDeepLinkRef.current = null;
+      return;
+    }
+
+    if (!mainSectors.length) return;
     if (handledDeepLinkRef.current === sectorId) return;
 
     const target = mainSectors.find((c) => c.id === sectorId);
