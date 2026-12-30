@@ -79,7 +79,7 @@ const mockSupport = {
 };
 
 const openCreateSupportModal = async () => {
-  getAllSupportsMock.mockResolvedValue([]);
+  getAllSupportsMock.mockResolvedValue({ items: [], totalPages: 0 });
   checkEmailMock.mockResolvedValue(true);
   renderWithProviders(<ListSupports />);
 
@@ -93,7 +93,10 @@ const handleUpsertSupport = async (
 ) => {
   upsertSupportMock.mockResolvedValue(support?.id ?? "03");
   checkEmailMock.mockResolvedValue(true);
-  getAllSupportsMock.mockResolvedValue(support ? [support] : []);
+  getAllSupportsMock.mockResolvedValue({
+    items: support ? [support] : [],
+    totalPages: support ? 1 : 0,
+  });
 
   renderWithProviders(<ListSupports />);
 
@@ -193,7 +196,7 @@ describe("UpsertSupport", () => {
       .mockImplementation(() => undefined);
 
     upsertSupportMock.mockRejectedValue(new Error("Failed"));
-    getAllSupportsMock.mockResolvedValue([]);
+    getAllSupportsMock.mockResolvedValue({ items: [], totalPages: 0 });
     renderWithProviders(<ListSupports />);
 
     await waitFor(async () => {

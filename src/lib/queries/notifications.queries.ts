@@ -17,7 +17,10 @@ import {
 import { NotificationService } from "../services/notification.service";
 import { notificationKeys } from "./query-keys";
 
-type NotificationsInfiniteData = InfiniteData<NotificationListResponse, number>;
+type NotificationsInfiniteData = InfiniteData<
+  NotificationListResponse,
+  string | undefined
+>;
 
 interface NotificationListFilter {
   query: string;
@@ -47,15 +50,15 @@ export function useNotificationsInfiniteQuery(
 
   return useInfiniteQuery({
     queryKey: notificationKeys.list({ query, status }),
-    initialPageParam: 1,
+    initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       notificationService.getNotifications({
-        page: pageParam,
+        cursor: pageParam,
         query,
         status,
       }),
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.hasMore ? allPages.length + 1 : undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
   });
 }
 

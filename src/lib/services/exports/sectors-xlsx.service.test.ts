@@ -49,7 +49,7 @@ describe("SectorsXlsxService", () => {
 
     await service.exportAll({ locale, t });
 
-    expect(apiMock.get).toHaveBeenCalledWith("/sectors/list");
+    expect(apiMock.get).toHaveBeenCalledWith("/sectors/list-all");
     expect(exportToExcel).toHaveBeenCalledWith(
       sectors.map((item) => expectedRow(item, locale)),
       "sectors",

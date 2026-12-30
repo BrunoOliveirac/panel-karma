@@ -1,14 +1,40 @@
-import { Support } from "../models/support";
 import { api } from "../client/axios";
+import { Pagination } from "../interfaces/pagination";
+import { Support } from "../models/support";
+
+export interface ListSupportsParams {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+}
 
 export class SupportService {
   /**
-   * Get all support users.
-   * @returns An array of supports.
+   * Get paginated support users.
+   * @param params Page, page size, and search query.
+   * @returns A paginated list of supports.
    */
-  public getAllSupports = async (): Promise<Support[]> => {
-    const supports = (await api.get<Support[]>("/supports/list")).data;
-    return supports;
+  public getAllSupports = async (
+    params: ListSupportsParams = {},
+  ): Promise<Pagination<Support>> => {
+    const { page = 1, pageSize = 10, query = "" } = params;
+    const response = await api.get<Pagination<Support>>("/supports/list", {
+      params: {
+        page,
+        pageSize,
+        query: query.trim() || undefined,
+      },
+    });
+    return response.data;
+  };
+
+  /**
+   * Get a single support user by ID.
+   * @param supportId Support ID.
+   */
+  public getSupportById = async (supportId: string): Promise<Support> => {
+    const response = await api.get<Support>(`/supports/${supportId}`);
+    return response.data;
   };
 
   /**

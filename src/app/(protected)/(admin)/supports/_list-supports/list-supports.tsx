@@ -29,6 +29,7 @@ import {
   useSupportsQuery,
   useToggleSupportStatusMutation,
 } from "@/lib/queries/supports.queries";
+import { SupportService } from "@/lib/services/support.service";
 import { useTitle } from "@/lib/store/use-title-store";
 import { KeyRound, Lock, Pencil, Search, Trash, Unlock } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
@@ -36,6 +37,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
+import { useDebounce } from "use-debounce";
 import ChangePassword, {
   ChangePasswordProps,
 } from "@/components/global/change-password/change-password";
@@ -51,33 +53,25 @@ export default function ListSupports() {
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebounce(search, 300);
   const t = useTranslations("list_supports");
   const sharedT = useTranslations("shared");
   const setTitle = useTitle((state) => state.setTitle);
+  const supportService = useMemo(() => new SupportService(), []);
 
-  const { data: mainSupports = [], isLoading: loading } = useSupportsQuery();
+  const { data: supportsPage, isLoading: loading } = useSupportsQuery({
+    page,
+    pageSize,
+    query: debouncedSearch,
+  });
   const toggleStatusMutation = useToggleSupportStatusMutation();
   const deleteSupportMutation = useDeleteSupportMutation();
 
-  const filteredSupports = useMemo(() => {
-    let filtered = mainSupports;
-    const term = search.trim().toLowerCase();
-
-    if (search) {
-      filtered = filtered.filter(
-        (support) =>
-          support.name.toLowerCase().includes(term) ||
-          support.email.toLowerCase().includes(term),
-      );
-    }
-
-    return filtered;
-  }, [mainSupports, search]);
-
-  const paginatedSupports = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredSupports.slice(start, start + pageSize);
-  }, [filteredSupports, page, pageSize]);
+  const paginatedSupports = useMemo(
+    () => supportsPage?.items ?? [],
+    [supportsPage?.items],
+  );
+  const totalPages = supportsPage?.totalPages ?? 0;
 
   const openUpsertSupportModal = useCallback(
     async (support?: Support, skipPushParam = false): Promise<void> => {
@@ -125,15 +119,40 @@ export default function ListSupports() {
       return;
     }
 
-    if (!mainSupports.length) return;
     if (handledDeepLinkRef.current === supportId) return;
 
-    const target = mainSupports.find((s) => s.id === supportId);
-    if (!target) return;
+    const target = paginatedSupports.find((s) => s.id === supportId);
+    if (target) {
+      handledDeepLinkRef.current = supportId;
+      void openUpsertSupportModal(target, true);
+      return;
+    }
+
+    if (loading) return;
 
     handledDeepLinkRef.current = supportId;
-    void openUpsertSupportModal(target, true);
-  }, [mainSupports, openUpsertSupportModal, searchParams]);
+    let cancelled = false;
+    void supportService
+      .getSupportById(supportId)
+      .then((fetched) => {
+        if (!cancelled && fetched) {
+          void openUpsertSupportModal(fetched, true);
+        }
+      })
+      .catch(() => {
+        handledDeepLinkRef.current = null;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    loading,
+    openUpsertSupportModal,
+    paginatedSupports,
+    searchParams,
+    supportService,
+  ]);
 
   const toggleSupportStatus = async (support: Support) => {
     const nextActive = !support.active;
@@ -189,7 +208,10 @@ export default function ListSupports() {
             <InputGroupInput
               placeholder={t("search")}
               dataSlot="list-supports-search"
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
             />
 
             <InputGroupAddon>
@@ -353,12 +375,12 @@ export default function ListSupports() {
           </Table>
         </div>
 
-        {filteredSupports.length ? (
+        {totalPages > 0 ? (
           <div className="shrink-0">
             <PaginationControls
               page={page}
               onPageChange={setPage}
-              totalPages={Math.ceil(filteredSupports.length / pageSize)}
+              totalPages={totalPages}
             />
           </div>
         ) : null}

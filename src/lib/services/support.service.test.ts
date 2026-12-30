@@ -9,9 +9,12 @@ describe("SupportService", () => {
   const service = new SupportService();
 
   it("lists supports", async () => {
-    apiMock.get.mockResolvedValue({ data: [{ id: "s1" }] });
-    await expect(service.getAllSupports()).resolves.toEqual([{ id: "s1" }]);
-    expect(apiMock.get).toHaveBeenCalledWith("/supports/list");
+    const page = { items: [{ id: "s1" }], totalPages: 1, total: 1 };
+    apiMock.get.mockResolvedValue({ data: page });
+    await expect(service.getAllSupports()).resolves.toEqual(page);
+    expect(apiMock.get).toHaveBeenCalledWith("/supports/list", {
+      params: { page: 1, pageSize: 10, query: undefined },
+    });
   });
 
   it("upserts a support", async () => {

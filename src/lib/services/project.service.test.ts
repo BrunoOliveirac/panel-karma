@@ -10,9 +10,12 @@ describe("ProjectService", () => {
   const service = new ProjectService();
 
   it("lists projects for the logged user", async () => {
-    apiMock.get.mockResolvedValue({ data: [{ id: "p1" }] });
-    await expect(service.getAllProjects()).resolves.toEqual([{ id: "p1" }]);
-    expect(apiMock.get).toHaveBeenCalledWith("/projects/list");
+    const page = { items: [{ id: "p1" }], totalPages: 1, total: 1 };
+    apiMock.get.mockResolvedValue({ data: page });
+    await expect(service.getAllProjects()).resolves.toEqual(page);
+    expect(apiMock.get).toHaveBeenCalledWith("/projects/list", {
+      params: { page: 1, pageSize: 10, query: undefined, clientId: undefined },
+    });
   });
 
   it("lists active projects for the logged user", async () => {

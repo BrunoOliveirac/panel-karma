@@ -85,7 +85,7 @@ jest.mock("@/lib/services/project.service", () => {
 jest.mock("@/lib/services/client.service", () => {
   return {
     ClientService: jest.fn().mockImplementation(() => ({
-      getAllClients: getAllClientsMock,
+      getAllClientsUnpaginated: getAllClientsMock,
     })),
   };
 });
@@ -119,7 +119,7 @@ const mockProject = {
 };
 
 const openCreateProjectModal = async () => {
-  getAllProjectsMock.mockResolvedValue([]);
+  getAllProjectsMock.mockResolvedValue({ items: [], totalPages: 0 });
   getAllClientsMock.mockResolvedValue(mockClients(1));
   renderWithProviders(<ListProjects />);
 
@@ -146,7 +146,10 @@ const handleUpsertProject = async (
   },
 ) => {
   upsertProjectMock.mockResolvedValue(project?.id ?? "03");
-  getAllProjectsMock.mockResolvedValue(project ? [project] : []);
+  getAllProjectsMock.mockResolvedValue({
+    items: project ? [project] : [],
+    totalPages: project ? 1 : 0,
+  });
   getAllClientsMock.mockResolvedValue(mockClients(1));
 
   renderWithProviders(<ListProjects />);
@@ -240,7 +243,7 @@ describe("UpsertProject", () => {
       .mockImplementation(() => undefined);
 
     upsertProjectMock.mockRejectedValue(new Error("Failed"));
-    getAllProjectsMock.mockResolvedValue([]);
+    getAllProjectsMock.mockResolvedValue({ items: [], totalPages: 0 });
     getAllClientsMock.mockResolvedValue(mockClients(1));
     renderWithProviders(<ListProjects />);
 

@@ -81,9 +81,34 @@ const mockSupport = (active: boolean) => [
   },
 ];
 
+const paginateSupports = (
+  all: ReturnType<typeof mockSupports>,
+  params: { page?: number; pageSize?: number; query?: string } = {},
+) => {
+  const { page = 1, pageSize = 10, query = "" } = params;
+  const term = query.trim().toLowerCase();
+  const filtered = term
+    ? all.filter(
+        (s) =>
+          s.name.toLowerCase().includes(term) ||
+          s.email.toLowerCase().includes(term),
+      )
+    : all;
+  const start = (page - 1) * pageSize;
+  return {
+    items: filtered.slice(start, start + pageSize),
+    totalPages: Math.ceil(filtered.length / pageSize),
+    total: filtered.length,
+  };
+};
+
 describe("ListSupports", () => {
+  beforeEach(() => {
+    getAllSupportsMock.mockReset();
+  });
+
   it("Should show an empty list", async () => {
-    getAllSupportsMock.mockResolvedValue([]);
+    getAllSupportsMock.mockResolvedValue(paginateSupports([]));
     renderWithProviders(<ListSupports />);
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
 
@@ -93,7 +118,10 @@ describe("ListSupports", () => {
   });
 
   it("Should load the supports", async () => {
-    getAllSupportsMock.mockResolvedValue(mockSupports());
+    const all = mockSupports();
+    getAllSupportsMock.mockImplementation((params) =>
+      Promise.resolve(paginateSupports(all, params)),
+    );
     renderWithProviders(<ListSupports />);
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
 
@@ -105,7 +133,10 @@ describe("ListSupports", () => {
   });
 
   it("Should navigate between pages", async () => {
-    getAllSupportsMock.mockResolvedValue(mockSupports(30));
+    const all = mockSupports(30);
+    getAllSupportsMock.mockImplementation((params) =>
+      Promise.resolve(paginateSupports(all, params)),
+    );
     renderWithProviders(<ListSupports />);
 
     await waitFor(() => {
@@ -115,33 +146,49 @@ describe("ListSupports", () => {
     });
 
     fireEvent.click(screen.getByTestId("pagination-link-2"));
-    expect(screen.getByText("Support 11")).toBeInTheDocument();
-    expect(screen.getByText("Support 20")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Support 11")).toBeInTheDocument();
+      expect(screen.getByText("Support 20")).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByTestId("pagination-link-3"));
-    expect(screen.getByText("Support 21")).toBeInTheDocument();
-    expect(screen.getByText("Support 30")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Support 21")).toBeInTheDocument();
+      expect(screen.getByText("Support 30")).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByTestId("pagination-link-1"));
-    expect(screen.getByText("Support 01")).toBeInTheDocument();
-    expect(screen.getByText("Support 10")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Support 01")).toBeInTheDocument();
+      expect(screen.getByText("Support 10")).toBeInTheDocument();
+    });
   });
 
   it("Filter the supports by name", async () => {
-    getAllSupportsMock.mockResolvedValue(mockSupports(5));
+    const all = mockSupports(5);
+    getAllSupportsMock.mockImplementation((params) =>
+      Promise.resolve(paginateSupports(all, params)),
+    );
     renderWithProviders(<ListSupports />);
     const input = screen.getByPlaceholderText(/search/i);
 
     await userEvent.type(input, "Support 01");
-    expect(screen.getByText("Support 01")).toBeInTheDocument();
-    expect(screen.queryByText("Support 02")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Support 01")).toBeInTheDocument();
+      expect(screen.queryByText("Support 02")).not.toBeInTheDocument();
+    });
 
     await userEvent.type(input, "Support 10");
-    expect(screen.getByText("supports_not_found")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("supports_not_found")).toBeInTheDocument();
+    });
   });
 
   it("Filter the supports by e-mail", async () => {
-    getAllSupportsMock.mockResolvedValue(mockSupports(3));
+    const all = mockSupports(3);
+    getAllSupportsMock.mockImplementation((params) =>
+      Promise.resolve(paginateSupports(all, params)),
+    );
     renderWithProviders(<ListSupports />);
     const input = screen.getByPlaceholderText(/search/i);
 
@@ -150,15 +197,17 @@ describe("ListSupports", () => {
     });
 
     await userEvent.type(input, "support02@email.com");
-    expect(screen.getByText("Support 02")).toBeInTheDocument();
-    expect(screen.queryByText("Support 01")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Support 02")).toBeInTheDocument();
+      expect(screen.queryByText("Support 01")).not.toBeInTheDocument();
+    });
   });
 
   it("Should delete a support after confirmation", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: true });
     getAllSupportsMock
-      .mockResolvedValueOnce(mockSupports(1))
-      .mockResolvedValue([]);
+      .mockResolvedValueOnce(paginateSupports(mockSupports(1)))
+      .mockResolvedValue(paginateSupports([]));
     renderWithProviders(<ListSupports />);
 
     await waitFor(
@@ -175,8 +224,8 @@ describe("ListSupports", () => {
 
   it("Should deactivate support status", async () => {
     getAllSupportsMock
-      .mockResolvedValueOnce(mockSupport(true))
-      .mockResolvedValue(mockSupport(false));
+      .mockResolvedValueOnce(paginateSupports(mockSupport(true)))
+      .mockResolvedValue(paginateSupports(mockSupport(false)));
     renderWithProviders(<ListSupports />);
 
     await waitFor(() => {
@@ -203,8 +252,8 @@ describe("ListSupports", () => {
 
   it("Should activate support status", async () => {
     getAllSupportsMock
-      .mockResolvedValueOnce(mockSupport(false))
-      .mockResolvedValue(mockSupport(true));
+      .mockResolvedValueOnce(paginateSupports(mockSupport(false)))
+      .mockResolvedValue(paginateSupports(mockSupport(true)));
     renderWithProviders(<ListSupports />);
 
     await waitFor(() => {
@@ -232,7 +281,7 @@ describe("ListSupports", () => {
 
   it("Should cancel the deletion of a support", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: false });
-    getAllSupportsMock.mockResolvedValue(mockSupports(1));
+    getAllSupportsMock.mockResolvedValue(paginateSupports(mockSupports(1)));
     renderWithProviders(<ListSupports />);
 
     await waitFor(async () => {
@@ -243,7 +292,7 @@ describe("ListSupports", () => {
   });
 
   it("Should open the support's create modal", async () => {
-    getAllSupportsMock.mockResolvedValue([]);
+    getAllSupportsMock.mockResolvedValue(paginateSupports([]));
     renderWithProviders(<ListSupports />);
 
     await userEvent.click(screen.getByTestId("create-support"));
@@ -251,7 +300,7 @@ describe("ListSupports", () => {
   });
 
   it("Should open the support's edit modal", async () => {
-    getAllSupportsMock.mockResolvedValue(mockSupports(1));
+    getAllSupportsMock.mockResolvedValue(paginateSupports(mockSupports(1)));
     renderWithProviders(<ListSupports />);
 
     await waitFor(async () => {
@@ -262,7 +311,7 @@ describe("ListSupports", () => {
   });
 
   it("Should open the change password modal", async () => {
-    getAllSupportsMock.mockResolvedValue(mockSupports(1));
+    getAllSupportsMock.mockResolvedValue(paginateSupports(mockSupports(1)));
     renderWithProviders(<ListSupports />);
 
     await waitFor(async () => {

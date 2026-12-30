@@ -13,7 +13,7 @@ export class ProjectsXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const projects = (await api.get<Project[]>("/projects/list")).data;
+    const projects = (await api.get<Project[]>("/projects/list-all")).data;
     await this.export({ locale, t, data: projects });
   }
 

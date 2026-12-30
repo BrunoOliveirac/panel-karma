@@ -20,6 +20,7 @@ import {
   useDeleteClientMutation,
   useToggleClientFavoriteMutation,
 } from "@/lib/queries/clients.queries";
+import { ClientService } from "@/lib/services/client.service";
 import { useTitle } from "@/lib/store/use-title-store";
 import { FormatCurrency } from "@/lib/utils/set-currency";
 import { PackageOpenIcon, Search, Trash } from "lucide-react";
@@ -27,29 +28,10 @@ import { useTranslations } from "next-intl";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDebounce } from "use-debounce";
 import UpsertClient from "../_upsert-client/upsert-client";
 import { toast } from "sonner";
 import DocumentTabs from "@/components/global/document-tabs/document-tabs";
-
-/**
- * Drop selected ids that are no longer in the visible client list.
- * @param current Currently selected client ids.
- * @param clients Clients that remain visible.
- */
-function retainVisibleSelection(current: Set<string>, clients: Client[]) {
-  if (!current.size) return current;
-
-  const visibleIds = new Set(clients.map((client) => client.id));
-  let changed = false;
-  const next = new Set<string>();
-
-  for (const id of current) {
-    if (visibleIds.has(id)) next.add(id);
-    else changed = true;
-  }
-
-  return changed ? next : current;
-}
 
 export default function ListClients() {
   const pageSize = 10;
@@ -60,15 +42,28 @@ export default function ListClients() {
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebounce(search, 300);
   const sharedT = useTranslations("shared");
   const t = useTranslations("list_clients");
   const [selectedTab, setSelectedTab] = useState("all");
   const setTitle = useTitle((state) => state.setTitle);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const clientService = useMemo(() => new ClientService(), []);
 
-  const { data: mainClients = [], isLoading: loading } = useClientsQuery();
+  const { data: clientsPage, isLoading: loading } = useClientsQuery({
+    page,
+    pageSize,
+    query: debouncedSearch,
+    favorite: selectedTab === "favorite" ? true : undefined,
+  });
   const toggleFavoriteMutation = useToggleClientFavoriteMutation();
   const deleteClientMutation = useDeleteClientMutation();
+
+  const paginatedClients = useMemo(
+    () => clientsPage?.items ?? [],
+    [clientsPage?.items],
+  );
+  const totalPages = clientsPage?.totalPages ?? 0;
 
   const selectedClientIds = useMemo(() => [...selectedIds], [selectedIds]);
 
@@ -77,49 +72,11 @@ export default function ListClients() {
     { name: t("favorites"), id: "favorite" },
   ];
 
-  const scopedClients = useMemo(() => {
-    if (selectedTab === "favorite") {
-      return mainClients.filter((client) => client.favorite);
-    }
-
-    return mainClients;
-  }, [mainClients, selectedTab]);
-
-  const filteredClients = useMemo(() => {
-    const term = search.trim().toLowerCase();
-
-    if (!search) return scopedClients;
-
-    return scopedClients.filter(
-      (client) =>
-        client.name.toLowerCase().includes(term) ||
-        client.email.toLowerCase().includes(term) ||
-        client.notes?.toLowerCase().includes(term),
-    );
-  }, [scopedClients, search]);
-
-  const visibleClientIds = filteredClients
-    .map((client) => client.id)
-    .join("\0");
-  const [trackedVisibleClientIds, setTrackedVisibleClientIds] =
-    useState(visibleClientIds);
-
-  if (visibleClientIds !== trackedVisibleClientIds) {
-    setTrackedVisibleClientIds(visibleClientIds);
-    setSelectedIds((current) =>
-      retainVisibleSelection(current, filteredClients),
-    );
-  }
-
   const toggleTab = (tabId: string) => {
     setSelectedTab(tabId);
     setPage(1);
+    setSelectedIds(new Set());
   };
-
-  const paginatedClients = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredClients.slice(start, start + pageSize);
-  }, [filteredClients, page, pageSize]);
 
   const pageSelection = useMemo(() => {
     let selectedCount = 0;
@@ -177,15 +134,40 @@ export default function ListClients() {
       return;
     }
 
-    if (!mainClients.length) return;
     if (handledDeepLinkRef.current === clientId) return;
 
-    const target = mainClients.find((c) => c.id === clientId);
-    if (!target) return;
+    const target = paginatedClients.find((c) => c.id === clientId);
+    if (target) {
+      handledDeepLinkRef.current = clientId;
+      void openUpsertClientModal(target, true);
+      return;
+    }
+
+    if (loading) return;
 
     handledDeepLinkRef.current = clientId;
-    void openUpsertClientModal(target, true);
-  }, [mainClients, openUpsertClientModal, searchParams]);
+    let cancelled = false;
+    void clientService
+      .getClientById(clientId)
+      .then((fetched) => {
+        if (!cancelled && fetched) {
+          void openUpsertClientModal(fetched, true);
+        }
+      })
+      .catch(() => {
+        handledDeepLinkRef.current = null;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    clientService,
+    loading,
+    openUpsertClientModal,
+    paginatedClients,
+    searchParams,
+  ]);
 
   /**
    * Toggle the favorite status of a client.
@@ -307,7 +289,9 @@ export default function ListClients() {
               type="clients"
               selectedIds={selectedClientIds}
               paginatedData={paginatedClients}
-              allData={selectedTab === "favorite" ? scopedClients : undefined}
+              allData={
+                selectedTab === "favorite" ? paginatedClients : undefined
+              }
             />
 
             <button
@@ -347,12 +331,12 @@ export default function ListClients() {
             handleUpdateClientModal={openUpsertClientModal}
           />
 
-          {filteredClients.length ? (
+          {totalPages > 0 ? (
             <div className="shrink-0">
               <PaginationControls
                 page={page}
                 onPageChange={setPage}
-                totalPages={Math.ceil(filteredClients.length / pageSize)}
+                totalPages={totalPages}
               />
             </div>
           ) : null}
@@ -448,7 +432,7 @@ function ClientList({
                 />
               </div>
 
-              <div className="px-6 z-30 pt-2">
+              <div className="px-6 z-30 pt-[4.4rem] md:pt-2">
                 <div className="flex justify-evenly items-center mb-3 *:z-30">
                   <button
                     data-slot={`favorite-client-${client.id}`}

@@ -1,9 +1,15 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useMemo } from "react";
+import { Pagination } from "../interfaces/pagination";
 import { Client } from "../models/client";
-import { ClientService } from "../services/client.service";
+import { ClientService, ListClientsParams } from "../services/client.service";
 import { clientKeys, projectKeys } from "./query-keys";
 
 export interface UpsertClientVariables {
@@ -18,12 +24,24 @@ export interface UpsertClientVariables {
   sectorId?: string;
 }
 
-export function useClientsQuery() {
+export function useClientsQuery(params: ListClientsParams = {}) {
+  const clientService = useMemo(() => new ClientService(), []);
+  const { page = 1, pageSize = 10, query = "", favorite } = params;
+
+  return useQuery({
+    queryKey: clientKeys.list({ page, pageSize, query, favorite }),
+    queryFn: () =>
+      clientService.getAllClients({ page, pageSize, query, favorite }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAllClientsQuery() {
   const clientService = useMemo(() => new ClientService(), []);
 
   return useQuery({
-    queryKey: clientKeys.list(),
-    queryFn: () => clientService.getAllClients(),
+    queryKey: clientKeys.allItems(),
+    queryFn: () => clientService.getAllClientsUnpaginated(),
   });
 }
 
@@ -53,24 +71,33 @@ export function useToggleClientFavoriteMutation() {
       favorite: boolean;
     }) => clientService.toggleFavorite(clientId, favorite),
     onMutate: async ({ clientId, favorite }) => {
-      await queryClient.cancelQueries({ queryKey: clientKeys.list() });
-      const previous = queryClient.getQueryData<Client[]>(clientKeys.list());
+      await queryClient.cancelQueries({ queryKey: clientKeys.lists() });
+      const previous = queryClient.getQueriesData<Pagination<Client>>({
+        queryKey: clientKeys.lists(),
+      });
 
-      queryClient.setQueryData<Client[]>(clientKeys.list(), (current) =>
-        current?.map((item) =>
-          item.id === clientId ? { ...item, favorite } : item,
-        ),
+      queryClient.setQueriesData<Pagination<Client>>(
+        { queryKey: clientKeys.lists() },
+        (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((item) =>
+                  item.id === clientId ? { ...item, favorite } : item,
+                ),
+              }
+            : current,
       );
 
       return { previous };
     },
     onError: (_error, _variables, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(clientKeys.list(), context.previous);
-      }
+      context?.previous.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: clientKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: clientKeys.all });
     },
   });
 }
@@ -82,12 +109,18 @@ export function useDeleteClientMutation() {
   return useMutation({
     mutationFn: (clientId: string) => clientService.deleteClient(clientId),
     onSuccess: (_data, clientId) => {
-      queryClient.setQueryData<Client[]>(clientKeys.list(), (current) =>
-        current?.filter((item) => item.id !== clientId),
+      queryClient.setQueriesData<Pagination<Client>>(
+        { queryKey: clientKeys.lists() },
+        (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.filter((item) => item.id !== clientId),
+              }
+            : current,
       );
       void queryClient.invalidateQueries({ queryKey: clientKeys.all });
       void queryClient.invalidateQueries({ queryKey: projectKeys.all });
     },
   });
 }
-

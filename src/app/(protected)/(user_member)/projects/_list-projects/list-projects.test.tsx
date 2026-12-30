@@ -78,7 +78,7 @@ jest.mock("@/lib/services/project.service", () => {
 jest.mock("@/lib/services/client.service", () => {
   return {
     ClientService: jest.fn().mockImplementation(() => ({
-      getAllClients: getAllClientsMock,
+      getAllClientsUnpaginated: getAllClientsMock,
     })),
   };
 });
@@ -141,15 +141,40 @@ const mockProject = (active: boolean) => [
   },
 ];
 
+const paginateProjects = (
+  all: ReturnType<typeof mockProjects>,
+  params: {
+    page?: number;
+    pageSize?: number;
+    query?: string;
+    clientId?: string;
+  } = {},
+) => {
+  const { page = 1, pageSize = 10, query = "", clientId } = params;
+  const term = query.trim().toLowerCase();
+  let filtered = all;
+  if (clientId) filtered = filtered.filter((p) => p.client?.id === clientId);
+  if (term) {
+    filtered = filtered.filter((p) => p.name.toLowerCase().includes(term));
+  }
+  const start = (page - 1) * pageSize;
+  return {
+    items: filtered.slice(start, start + pageSize),
+    totalPages: Math.ceil(filtered.length / pageSize),
+    total: filtered.length,
+  };
+};
+
 describe("ListProjects", () => {
   beforeEach(() => {
     currentSearchParams = new URLSearchParams();
     routerPushMock.mockClear();
+    getAllProjectsMock.mockReset();
     getAllClientsMock.mockResolvedValue([]);
   });
 
   it("Should show an empty list", async () => {
-    getAllProjectsMock.mockResolvedValue([]);
+    getAllProjectsMock.mockResolvedValue(paginateProjects([]));
     renderWithProviders(<ListProjects />);
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
 
@@ -159,7 +184,10 @@ describe("ListProjects", () => {
   });
 
   it("Should load the projects", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects());
+    const all = mockProjects();
+    getAllProjectsMock.mockImplementation((params) =>
+      Promise.resolve(paginateProjects(all, params)),
+    );
     renderWithProviders(<ListProjects />);
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
 
@@ -171,7 +199,10 @@ describe("ListProjects", () => {
   });
 
   it("Should navigate between pages", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects(30));
+    const all = mockProjects(30);
+    getAllProjectsMock.mockImplementation((params) =>
+      Promise.resolve(paginateProjects(all, params)),
+    );
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -181,36 +212,49 @@ describe("ListProjects", () => {
     });
 
     fireEvent.click(screen.getByTestId("pagination-link-2"));
-    expect(screen.getByText("Project 11")).toBeInTheDocument();
-    expect(screen.getByText("Project 20")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Project 11")).toBeInTheDocument();
+      expect(screen.getByText("Project 20")).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByTestId("pagination-link-3"));
-    expect(screen.getByText("Project 21")).toBeInTheDocument();
-    expect(screen.getByText("Project 30")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Project 21")).toBeInTheDocument();
+      expect(screen.getByText("Project 30")).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByTestId("pagination-link-1"));
-    expect(screen.getByText("Project 01")).toBeInTheDocument();
-    expect(screen.getByText("Project 10")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Project 01")).toBeInTheDocument();
+      expect(screen.getByText("Project 10")).toBeInTheDocument();
+    });
   });
 
   it("Filter the projects by name", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects(5));
+    const all = mockProjects(5);
+    getAllProjectsMock.mockImplementation((params) =>
+      Promise.resolve(paginateProjects(all, params)),
+    );
     renderWithProviders(<ListProjects />);
     const input = screen.getByPlaceholderText(/search/i);
 
     await userEvent.type(input, "Project 01");
-    expect(screen.getByText("Project 01")).toBeInTheDocument();
-    expect(screen.queryByText("Project 02")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Project 01")).toBeInTheDocument();
+      expect(screen.queryByText("Project 02")).not.toBeInTheDocument();
+    });
 
     await userEvent.type(input, "Project 10");
-    expect(screen.getByText("projects_not_found")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("projects_not_found")).toBeInTheDocument();
+    });
   });
 
   it("Should delete a project after confirmation", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: true });
     getAllProjectsMock
-      .mockResolvedValueOnce(mockProjects(1))
-      .mockResolvedValue([]);
+      .mockResolvedValueOnce(paginateProjects(mockProjects(1)))
+      .mockResolvedValue(paginateProjects([]));
     renderWithProviders(<ListProjects />);
 
     await waitFor(
@@ -227,8 +271,8 @@ describe("ListProjects", () => {
 
   it("Should deactivate project status", async () => {
     getAllProjectsMock
-      .mockResolvedValueOnce(mockProject(true))
-      .mockResolvedValue(mockProject(false));
+      .mockResolvedValueOnce(paginateProjects(mockProject(true)))
+      .mockResolvedValue(paginateProjects(mockProject(false)));
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -255,8 +299,8 @@ describe("ListProjects", () => {
 
   it("Should activate project status", async () => {
     getAllProjectsMock
-      .mockResolvedValueOnce(mockProject(false))
-      .mockResolvedValue(mockProject(true));
+      .mockResolvedValueOnce(paginateProjects(mockProject(false)))
+      .mockResolvedValue(paginateProjects(mockProject(true)));
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -283,7 +327,7 @@ describe("ListProjects", () => {
 
   it("Should cancel the deletion of a project", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: false });
-    getAllProjectsMock.mockResolvedValue(mockProjects(1));
+    getAllProjectsMock.mockResolvedValue(paginateProjects(mockProjects(1)));
     renderWithProviders(<ListProjects />);
 
     await waitFor(async () => {
@@ -294,7 +338,10 @@ describe("ListProjects", () => {
   });
 
   it("Should select and clear only the current page", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects());
+    const all = mockProjects();
+    getAllProjectsMock.mockImplementation((params) =>
+      Promise.resolve(paginateProjects(all, params)),
+    );
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -317,20 +364,24 @@ describe("ListProjects", () => {
     );
 
     await userEvent.click(screen.getByTestId("pagination-link-2"));
+    await waitFor(() => {
+      expect(screen.getByTestId("select-project-11")).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+    });
     expect(screen.getByTestId("select-page")).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-    expect(screen.getByTestId("select-project-11")).toHaveAttribute(
       "aria-checked",
       "false",
     );
 
     await userEvent.click(screen.getByTestId("pagination-link-1"));
-    expect(screen.getByTestId("select-page")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("select-page")).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
 
     await userEvent.click(screen.getByTestId("select-page"));
     expect(screen.getByTestId("select-project-01")).toHaveAttribute(
@@ -344,7 +395,10 @@ describe("ListProjects", () => {
   });
 
   it("Should keep selections from other pages when the header changes", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects());
+    const all = mockProjects();
+    getAllProjectsMock.mockImplementation((params) =>
+      Promise.resolve(paginateProjects(all, params)),
+    );
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -353,6 +407,9 @@ describe("ListProjects", () => {
 
     await userEvent.click(screen.getByTestId("select-page"));
     await userEvent.click(screen.getByTestId("pagination-link-2"));
+    await waitFor(() => {
+      expect(screen.getByTestId("select-project-11")).toBeInTheDocument();
+    });
     expect(screen.getByTestId("select-page")).toHaveAttribute(
       "aria-checked",
       "false",
@@ -360,21 +417,25 @@ describe("ListProjects", () => {
 
     await userEvent.click(screen.getByTestId("select-project-11"));
     await userEvent.click(screen.getByTestId("pagination-link-1"));
+    await waitFor(() => {
+      expect(screen.getByTestId("select-project-01")).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
     expect(screen.getByTestId("select-page")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    expect(screen.getByTestId("select-project-01")).toHaveAttribute(
       "aria-checked",
       "true",
     );
 
     await userEvent.click(screen.getByTestId("select-page"));
     await userEvent.click(screen.getByTestId("pagination-link-2"));
-    expect(screen.getByTestId("select-project-11")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("select-project-11")).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
     expect(screen.getByTestId("select-page")).toHaveAttribute(
       "aria-checked",
       "mixed",
@@ -382,7 +443,10 @@ describe("ListProjects", () => {
   });
 
   it("Should mark the page checkbox as indeterminate for a partial page", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects());
+    const all = mockProjects();
+    getAllProjectsMock.mockImplementation((params) =>
+      Promise.resolve(paginateProjects(all, params)),
+    );
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -420,7 +484,10 @@ describe("ListProjects", () => {
   });
 
   it("Should drop a selection that the search hides", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects(2));
+    const all = mockProjects(2);
+    getAllProjectsMock.mockImplementation((params) =>
+      Promise.resolve(paginateProjects(all, params)),
+    );
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -430,18 +497,25 @@ describe("ListProjects", () => {
     await userEvent.click(screen.getByTestId("select-project-01"));
     await userEvent.type(screen.getByPlaceholderText(/search/i), "Project 02");
 
-    expect(screen.queryByTestId("select-project-01")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByTestId("select-project-01")).not.toBeInTheDocument();
+    });
 
     await userEvent.clear(screen.getByPlaceholderText(/search/i));
 
-    expect(screen.getByTestId("select-project-01")).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("select-project-01")).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+    });
   });
 
   it("Should export every project, the current page, and the selection", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects());
+    const all = mockProjects();
+    getAllProjectsMock.mockImplementation((params) =>
+      Promise.resolve(paginateProjects(all, params)),
+    );
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {
@@ -480,7 +554,7 @@ describe("ListProjects", () => {
   });
 
   it("Should open the project's create modal", async () => {
-    getAllProjectsMock.mockResolvedValue([]);
+    getAllProjectsMock.mockResolvedValue(paginateProjects([]));
     renderWithProviders(<ListProjects />);
 
     await userEvent.click(screen.getByTestId("create-project"));
@@ -488,7 +562,7 @@ describe("ListProjects", () => {
   });
 
   it("Should open the project's edit modal only once even when URL search params update", async () => {
-    getAllProjectsMock.mockResolvedValue(mockProjects(1));
+    getAllProjectsMock.mockResolvedValue(paginateProjects(mockProjects(1)));
     renderWithProviders(<ListProjects />);
 
     await waitFor(() => {

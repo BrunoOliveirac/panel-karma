@@ -26,12 +26,13 @@ import {
 } from "@/components/ui/tooltip";
 import { Project } from "@/lib/models/project";
 import { useModal } from "@/lib/providers/modal-provider";
-import { useClientsQuery } from "@/lib/queries/clients.queries";
+import { useAllClientsQuery } from "@/lib/queries/clients.queries";
 import {
   useDeleteProjectMutation,
   useProjectsQuery,
   useToggleProjectActiveMutation,
 } from "@/lib/queries/projects.queries";
+import { ProjectService } from "@/lib/services/project.service";
 import { useTitle } from "@/lib/store/use-title-store";
 import { Lock, Pencil, Search, Trash, Unlock } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
@@ -39,28 +40,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
+import { useDebounce } from "use-debounce";
 import UpsertProject from "../_upsert-project/upsert-project";
 import ExportMenu from "@/components/global/export-menu/export-menu";
-
-/**
- * Drop selected ids that are no longer in the visible project list.
- * @param current Currently selected project ids.
- * @param projects Projects that remain visible.
- */
-function retainVisibleSelection(current: Set<string>, projects: Project[]) {
-  if (!current.size) return current;
-
-  const visibleIds = new Set(projects.map((project) => project.id));
-  let changed = false;
-  const next = new Set<string>();
-
-  for (const id of current) {
-    if (visibleIds.has(id)) next.add(id);
-    else changed = true;
-  }
-
-  return changed ? next : current;
-}
 
 export default function ListProjects() {
   const pageSize = 10;
@@ -72,16 +54,38 @@ export default function ListProjects() {
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebounce(search, 300);
   const sharedT = useTranslations("shared");
   const t = useTranslations("list_projects");
   const setTitle = useTitle((state) => state.setTitle);
   const [selectedClientId, setSelectedClientId] = useState<string>("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [trackedSearch, setTrackedSearch] = useState(debouncedSearch);
+  const projectService = useMemo(() => new ProjectService(), []);
 
-  const { data: mainProjects = [], isLoading: loadingProjects } =
-    useProjectsQuery();
-  const { data: clients = [], isLoading: loadingClients } = useClientsQuery();
+  if (debouncedSearch !== trackedSearch) {
+    setTrackedSearch(debouncedSearch);
+    setSelectedIds(new Set());
+  }
+
+  const { data: projectsPage, isLoading: loadingProjects } = useProjectsQuery({
+    page,
+    pageSize,
+    query: debouncedSearch,
+    clientId: selectedClientId || undefined,
+  });
+
+  const { data: clients = [], isLoading: loadingClients } =
+    useAllClientsQuery();
+
   const loading = loadingProjects || loadingClients;
+
+  const paginatedProjects = useMemo(
+    () => projectsPage?.items ?? [],
+    [projectsPage?.items],
+  );
+
+  const totalPages = projectsPage?.totalPages ?? 0;
 
   const toggleActiveMutation = useToggleProjectActiveMutation();
   const deleteProjectMutation = useDeleteProjectMutation();
@@ -93,36 +97,13 @@ export default function ListProjects() {
       onChange: (value: string | null) => {
         setSelectedClientId(value ?? "");
         setPage(1);
+        setSelectedIds(new Set());
       },
       onBlur: () => undefined,
       ref: () => undefined,
     }),
     [selectedClientId],
   );
-
-  const filteredProjects = useMemo(() => {
-    let filteredProjects = mainProjects;
-    const term = search.trim().toLowerCase();
-
-    if (selectedClientId) {
-      filteredProjects = filteredProjects.filter(
-        (project) => project.client?.id === selectedClientId,
-      );
-    }
-
-    if (search) {
-      filteredProjects = filteredProjects.filter((project) =>
-        project.name.toLowerCase().includes(term),
-      );
-    }
-
-    return filteredProjects;
-  }, [mainProjects, search, selectedClientId]);
-
-  const paginatedProjects = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredProjects.slice(start, start + pageSize);
-  }, [filteredProjects, page, pageSize]);
 
   const pageSelection = useMemo(() => {
     let selectedCount = 0;
@@ -141,18 +122,6 @@ export default function ListProjects() {
   }, [paginatedProjects, selectedIds]);
 
   const selectedProjectIds = useMemo(() => [...selectedIds], [selectedIds]);
-  const visibleProjectIds = filteredProjects
-    .map((project) => project.id)
-    .join("\0");
-  const [trackedVisibleProjectIds, setTrackedVisibleProjectIds] =
-    useState(visibleProjectIds);
-
-  if (visibleProjectIds !== trackedVisibleProjectIds) {
-    setTrackedVisibleProjectIds(visibleProjectIds);
-    setSelectedIds((current) =>
-      retainVisibleSelection(current, filteredProjects),
-    );
-  }
 
   /**
    * Select or clear every project on the current page.
@@ -229,15 +198,40 @@ export default function ListProjects() {
       return;
     }
 
-    if (!mainProjects.length) return;
     if (handledDeepLinkRef.current === projectId) return;
 
-    const target = mainProjects.find((p) => p.id === projectId);
-    if (!target) return;
+    const target = paginatedProjects.find((p) => p.id === projectId);
+    if (target) {
+      handledDeepLinkRef.current = projectId;
+      void openUpsertProjectModal(target, true);
+      return;
+    }
+
+    if (loadingProjects) return;
 
     handledDeepLinkRef.current = projectId;
-    void openUpsertProjectModal(target, true);
-  }, [mainProjects, openUpsertProjectModal, searchParams]);
+    let cancelled = false;
+    void projectService
+      .getProjectById(projectId)
+      .then((fetched) => {
+        if (!cancelled && fetched) {
+          void openUpsertProjectModal(fetched, true);
+        }
+      })
+      .catch(() => {
+        handledDeepLinkRef.current = null;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    loadingProjects,
+    openUpsertProjectModal,
+    paginatedProjects,
+    projectService,
+    searchParams,
+  ]);
 
   /**
    * Toggle the status of a project.
@@ -508,12 +502,12 @@ export default function ListProjects() {
         </Table>
       </div>
 
-      {filteredProjects.length ? (
+      {totalPages > 0 ? (
         <div className="shrink-0">
           <PaginationControls
             page={page}
             onPageChange={setPage}
-            totalPages={Math.ceil(filteredProjects.length / pageSize)}
+            totalPages={totalPages}
           />
         </div>
       ) : null}

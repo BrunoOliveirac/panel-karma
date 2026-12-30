@@ -1,17 +1,25 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useMemo } from "react";
+import { Pagination } from "../interfaces/pagination";
 import { Sector } from "../models/sector";
-import { SectorService } from "../services/sector.service";
+import { ListSectorsParams, SectorService } from "../services/sector.service";
 import { sectorKeys } from "./query-keys";
 
-export function useSectorsQuery() {
+export function useSectorsQuery(params: ListSectorsParams = {}) {
   const sectorService = useMemo(() => new SectorService(), []);
+  const { page = 1, pageSize = 10, query = "" } = params;
 
   return useQuery({
-    queryKey: sectorKeys.list(),
-    queryFn: () => sectorService.getAllSectors(),
+    queryKey: sectorKeys.list({ page, pageSize, query }),
+    queryFn: () => sectorService.getAllSectors({ page, pageSize, query }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -44,21 +52,32 @@ export function useToggleSectorStatusMutation() {
     mutationFn: (sector: Sector) =>
       sectorService.upsertSector({ ...sector, active: !sector.active }),
     onMutate: async (sector) => {
-      await queryClient.cancelQueries({ queryKey: sectorKeys.list() });
-      const previous = queryClient.getQueryData<Sector[]>(sectorKeys.list());
+      await queryClient.cancelQueries({ queryKey: sectorKeys.lists() });
+      const previous = queryClient.getQueriesData<Pagination<Sector>>({
+        queryKey: sectorKeys.lists(),
+      });
 
-      queryClient.setQueryData<Sector[]>(sectorKeys.list(), (current) =>
-        current?.map((item) =>
-          item.id === sector.id ? { ...item, active: !sector.active } : item,
-        ),
+      queryClient.setQueriesData<Pagination<Sector>>(
+        { queryKey: sectorKeys.lists() },
+        (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((item) =>
+                  item.id === sector.id
+                    ? { ...item, active: !sector.active }
+                    : item,
+                ),
+              }
+            : current,
       );
 
       return { previous };
     },
     onError: (_error, _sector, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(sectorKeys.list(), context.previous);
-      }
+      context?.previous.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: sectorKeys.all });
@@ -73,11 +92,17 @@ export function useDeleteSectorMutation() {
   return useMutation({
     mutationFn: (sectorId: string) => sectorService.deleteSector(sectorId),
     onSuccess: (_data, sectorId) => {
-      queryClient.setQueryData<Sector[]>(sectorKeys.list(), (current) =>
-        current?.filter((item) => item.id !== sectorId),
+      queryClient.setQueriesData<Pagination<Sector>>(
+        { queryKey: sectorKeys.lists() },
+        (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.filter((item) => item.id !== sectorId),
+              }
+            : current,
       );
       void queryClient.invalidateQueries({ queryKey: sectorKeys.all });
     },
   });
 }
-

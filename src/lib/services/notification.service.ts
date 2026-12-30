@@ -21,18 +21,24 @@ export class NotificationService {
     };
 
   /**
-   * Get a paginated page of notifications for the authenticated user.
-   * @param params Page, search query and status tab.
-   * @returns Notifications, hasMore flag and tab counts.
+   * Get a cursor-paginated slice of notifications for the authenticated user.
+   * @param params Cursor, optional pageSize, search query and status tab.
+   * @returns Notifications, hasMore flag, nextCursor and tab counts.
    */
   public getNotifications = async ({
-    page,
+    cursor,
+    pageSize,
     query,
     status,
   }: NotificationListParams): Promise<NotificationListResponse> => {
     return (
       await api.get<NotificationListResponse>("/notifications/list", {
-        params: { page, query, status },
+        params: {
+          cursor: cursor || undefined,
+          pageSize,
+          query,
+          status,
+        },
       })
     ).data;
   };

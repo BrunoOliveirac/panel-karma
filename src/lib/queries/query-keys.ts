@@ -9,18 +9,33 @@ export const authKeys = {
 
 export const sectorKeys = {
   all: ["sectors"] as const,
-  list: () => [...sectorKeys.all, "list"] as const,
+  lists: () => [...sectorKeys.all, "list"] as const,
+  list: (filters: { page: number; pageSize?: number; query: string }) =>
+    [...sectorKeys.lists(), filters] as const,
   active: () => [...sectorKeys.all, "active"] as const,
 };
 
 export const clientKeys = {
   all: ["clients"] as const,
-  list: () => [...clientKeys.all, "list"] as const,
+  allItems: () => [...clientKeys.all, "all-items"] as const,
+  lists: () => [...clientKeys.all, "list"] as const,
+  list: (filters: {
+    page: number;
+    pageSize?: number;
+    query: string;
+    favorite?: boolean;
+  }) => [...clientKeys.lists(), filters] as const,
 };
 
 export const projectKeys = {
   all: ["projects"] as const,
-  list: () => [...projectKeys.all, "list"] as const,
+  lists: () => [...projectKeys.all, "list"] as const,
+  list: (filters: {
+    page: number;
+    pageSize?: number;
+    query: string;
+    clientId?: string;
+  }) => [...projectKeys.lists(), filters] as const,
   active: () => [...projectKeys.all, "active"] as const,
 };
 
@@ -35,7 +50,9 @@ export const memberKeys = {
 
 export const supportKeys = {
   all: ["supports"] as const,
-  list: () => [...supportKeys.all, "list"] as const,
+  lists: () => [...supportKeys.all, "list"] as const,
+  list: (filters: { page: number; pageSize?: number; query: string }) =>
+    [...supportKeys.lists(), filters] as const,
 };
 
 export const notificationKeys = {
@@ -67,4 +84,3 @@ export const chatKeys = {
   }) => [...chatKeys.lists(), filters] as const,
   messages: (chatId: string) => [...chatKeys.all, "messages", chatId] as const,
 };
-

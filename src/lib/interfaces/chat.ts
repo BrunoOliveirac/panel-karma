@@ -50,9 +50,7 @@ export interface SendChatMessagePayload {
 export interface ChatMessagePage {
   items: ChatMessage[];
   hasMore: boolean;
-  page: number;
-  totalPages: number;
-  total: number;
+  nextCursor: string | null;
 }
 
 export interface ChatSummary {

@@ -55,13 +55,13 @@ export class ChatService {
 
   public async listMessages(
     chatId: string,
-    page = 1,
+    cursor?: string,
     pageSize = 30,
   ): Promise<ChatMessagePage> {
     const response = await api.get<ChatMessagePage>(
       `/chats/${encodeURIComponent(chatId)}/messages`,
       {
-        params: { page, pageSize },
+        params: { cursor: cursor || undefined, pageSize },
       },
     );
     return response.data;

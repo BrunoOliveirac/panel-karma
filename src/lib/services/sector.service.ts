@@ -1,14 +1,40 @@
-import { Sector } from "../models/sector";
 import { api } from "../client/axios";
+import { Pagination } from "../interfaces/pagination";
+import { Sector } from "../models/sector";
+
+export interface ListSectorsParams {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+}
 
 export class SectorService {
   /**
-   * Get all sectors for the authenticated user.
-   * @returns An array of sectors.
+   * Get paginated sectors for the authenticated user.
+   * @param params Page, page size, and search query.
+   * @returns A paginated list of sectors.
    */
-  public getAllSectors = async (): Promise<Sector[]> => {
-    const sectors = (await api.get<Sector[]>("/sectors/list")).data;
-    return sectors;
+  public getAllSectors = async (
+    params: ListSectorsParams = {},
+  ): Promise<Pagination<Sector>> => {
+    const { page = 1, pageSize = 10, query = "" } = params;
+    const response = await api.get<Pagination<Sector>>("/sectors/list", {
+      params: {
+        page,
+        pageSize,
+        query: query.trim() || undefined,
+      },
+    });
+    return response.data;
+  };
+
+  /**
+   * Get a single sector by ID.
+   * @param sectorId Sector ID.
+   */
+  public getSectorById = async (sectorId: string): Promise<Sector> => {
+    const response = await api.get<Sector>(`/sectors/${sectorId}`);
+    return response.data;
   };
 
   /**

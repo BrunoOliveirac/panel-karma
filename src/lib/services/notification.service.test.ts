@@ -17,19 +17,24 @@ describe("NotificationService", () => {
     expect(apiMock.get).toHaveBeenCalledWith("/notifications/latest");
   });
 
-  it("loads a paginated notification list", async () => {
+  it("loads a cursor-paginated notification list", async () => {
     apiMock.get.mockResolvedValue({
-      data: { notifications: [], hasMore: false, counts: {} },
+      data: { notifications: [], hasMore: false, nextCursor: null, counts: {} },
     });
 
     await service.getNotifications({
-      page: 2,
+      cursor: "cursor-1",
       query: "project",
       status: "unread",
     });
 
     expect(apiMock.get).toHaveBeenCalledWith("/notifications/list", {
-      params: { page: 2, query: "project", status: "unread" },
+      params: {
+        cursor: "cursor-1",
+        pageSize: undefined,
+        query: "project",
+        status: "unread",
+      },
     });
   });
 

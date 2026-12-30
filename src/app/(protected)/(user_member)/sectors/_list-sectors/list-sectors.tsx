@@ -24,6 +24,7 @@ import {
   useSectorsQuery,
   useToggleSectorStatusMutation,
 } from "@/lib/queries/sectors.queries";
+import { SectorService } from "@/lib/services/sector.service";
 import { useTitle } from "@/lib/store/use-title-store";
 import { Lock, Pencil, Search, Trash, Unlock } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
@@ -31,6 +32,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
+import { useDebounce } from "use-debounce";
 import UpsertSector from "../_upsert-sector/upsert-sector";
 import {
   Tooltip,
@@ -50,34 +52,28 @@ export default function ListSectors() {
   const [page, setPage] = useState(1);
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebounce(search, 300);
   const t = useTranslations("list_sectors");
   const sharedT = useTranslations("shared");
   const setTitle = useTitle((state) => state.setTitle);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const sectorService = useMemo(() => new SectorService(), []);
 
-  const { data: mainSectors = [], isLoading: loading } = useSectorsQuery();
+  const { data: sectorsPage, isLoading: loading } = useSectorsQuery({
+    page,
+    pageSize,
+    query: debouncedSearch,
+  });
   const toggleStatusMutation = useToggleSectorStatusMutation();
   const deleteSectorMutation = useDeleteSectorMutation();
 
+  const paginatedSectors = useMemo(
+    () => sectorsPage?.items ?? [],
+    [sectorsPage?.items],
+  );
+  const totalPages = sectorsPage?.totalPages ?? 0;
+
   const selectedSectorIds = useMemo(() => [...selectedIds], [selectedIds]);
-
-  const filteredSectors = useMemo(() => {
-    let filteredSectors = mainSectors;
-    const term = search.trim().toLowerCase();
-
-    if (search) {
-      filteredSectors = filteredSectors.filter((sector) =>
-        sector.name.toLowerCase().includes(term),
-      );
-    }
-
-    return filteredSectors;
-  }, [mainSectors, search]);
-
-  const paginatedSectors = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredSectors.slice(start, start + pageSize);
-  }, [filteredSectors, page, pageSize]);
 
   const pageSelection = useMemo(() => {
     let selectedCount = 0;
@@ -137,15 +133,40 @@ export default function ListSectors() {
       return;
     }
 
-    if (!mainSectors.length) return;
     if (handledDeepLinkRef.current === sectorId) return;
 
-    const target = mainSectors.find((c) => c.id === sectorId);
-    if (!target) return;
+    const target = paginatedSectors.find((c) => c.id === sectorId);
+    if (target) {
+      handledDeepLinkRef.current = sectorId;
+      void openUpsertSectorModal(target, true);
+      return;
+    }
+
+    if (loading) return;
 
     handledDeepLinkRef.current = sectorId;
-    void openUpsertSectorModal(target, true);
-  }, [mainSectors, openUpsertSectorModal, searchParams]);
+    let cancelled = false;
+    void sectorService
+      .getSectorById(sectorId)
+      .then((fetched) => {
+        if (!cancelled && fetched) {
+          void openUpsertSectorModal(fetched, true);
+        }
+      })
+      .catch(() => {
+        handledDeepLinkRef.current = null;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    loading,
+    openUpsertSectorModal,
+    paginatedSectors,
+    searchParams,
+    sectorService,
+  ]);
 
   /**
    * Toggle the status of a sector.
@@ -241,7 +262,10 @@ export default function ListSectors() {
             <InputGroupInput
               placeholder={t("search")}
               dataSlot="list-sectors-search"
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
             />
 
             <InputGroupAddon>
@@ -426,12 +450,12 @@ export default function ListSectors() {
           </Table>
         </div>
 
-        {filteredSectors.length ? (
+        {totalPages > 0 ? (
           <div className="shrink-0">
             <PaginationControls
               page={page}
               onPageChange={setPage}
-              totalPages={Math.ceil(filteredSectors.length / pageSize)}
+              totalPages={totalPages}
             />
           </div>
         ) : null}

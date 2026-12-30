@@ -58,16 +58,18 @@ describe("ChatService", () => {
   });
 
   it("lists messages, sends a message, and marks chat as read", async () => {
-    apiMock.get.mockResolvedValue({ data: { items: [], hasMore: false } });
+    apiMock.get.mockResolvedValue({
+      data: { items: [], hasMore: false, nextCursor: null },
+    });
     apiMock.post.mockResolvedValue({ data: { id: "msg-1" } });
     apiMock.patch.mockResolvedValue({ data: { count: 1 } });
 
-    await service.listMessages("chat-1", 2, 20);
+    await service.listMessages("chat-1", "cursor-1", 20);
     await service.sendMessage("chat-1", { text: "Hello" });
     const remaining = await service.markAsRead("chat-1");
 
     expect(apiMock.get).toHaveBeenCalledWith("/chats/chat-1/messages", {
-      params: { page: 2, pageSize: 20 },
+      params: { cursor: "cursor-1", pageSize: 20 },
     });
     expect(apiMock.post).toHaveBeenCalledWith("/chats/chat-1/messages", {
       text: "Hello",

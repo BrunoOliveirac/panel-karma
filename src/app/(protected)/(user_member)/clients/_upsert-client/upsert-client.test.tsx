@@ -133,7 +133,10 @@ const handleCreateClientModal = async (
   email: string,
 ) => {
   checkEmailMock.mockResolvedValue(checkEmailValue);
-  getAllClientsMock.mockResolvedValue(mockClients(1));
+  getAllClientsMock.mockResolvedValue({
+    items: mockClients(1),
+    totalPages: 1,
+  });
   getAllActiveSectorsMock.mockResolvedValue(mockSectors(1));
   renderWithProviders(<ListClients />);
 
@@ -150,7 +153,10 @@ const handleCreateClientModal = async (
 const handleUpsertClient = async (checkEmailValue = true) => {
   upsertClientMock.mockResolvedValue("02");
   checkEmailMock.mockResolvedValue(checkEmailValue);
-  getAllClientsMock.mockResolvedValue(mockClients(1));
+  getAllClientsMock.mockResolvedValue({
+    items: mockClients(1),
+    totalPages: 1,
+  });
   getAllActiveSectorsMock.mockResolvedValue(mockSectors(1));
 
   renderWithProviders(<ListClients />);
@@ -227,7 +233,10 @@ describe("UpsertClient", () => {
 
   it("Should not pass e-mail validation at edit a client", async () => {
     checkEmailMock.mockResolvedValue(false);
-    getAllClientsMock.mockResolvedValue(mockClients(2));
+    getAllClientsMock.mockResolvedValue({
+      items: mockClients(2),
+      totalPages: 1,
+    });
     renderWithProviders(<ListClients />);
 
     await waitFor(async () => {
@@ -257,7 +266,10 @@ describe("UpsertClient", () => {
 
   it("Should pass e-mail validation at edit a client", async () => {
     checkEmailMock.mockResolvedValue(true);
-    getAllClientsMock.mockResolvedValue(mockClients(2));
+    getAllClientsMock.mockResolvedValue({
+      items: mockClients(2),
+      totalPages: 1,
+    });
     renderWithProviders(<ListClients />);
 
     await waitFor(async () => {
@@ -287,7 +299,10 @@ describe("UpsertClient", () => {
   });
 
   it("Should reject non-image file when selecting an image", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(1));
+    getAllClientsMock.mockResolvedValue({
+    items: mockClients(1),
+    totalPages: 1,
+  });
     getAllActiveSectorsMock.mockResolvedValue(mockSectors(1));
     renderWithProviders(<ListClients />);
 
@@ -308,7 +323,10 @@ describe("UpsertClient", () => {
   });
 
   it("Should crop and set cover image", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(1));
+    getAllClientsMock.mockResolvedValue({
+    items: mockClients(1),
+    totalPages: 1,
+  });
     getAllActiveSectorsMock.mockResolvedValue(mockSectors(1));
     renderWithProviders(<ListClients />);
 
@@ -337,7 +355,10 @@ describe("UpsertClient", () => {
   });
 
   it("Should crop and set avatar image", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(1));
+    getAllClientsMock.mockResolvedValue({
+    items: mockClients(1),
+    totalPages: 1,
+  });
     getAllActiveSectorsMock.mockResolvedValue(mockSectors(1));
     renderWithProviders(<ListClients />);
 
@@ -365,7 +386,10 @@ describe("UpsertClient", () => {
   });
 
   it("Should cancel crop dialog and revoke object url", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(1));
+    getAllClientsMock.mockResolvedValue({
+    items: mockClients(1),
+    totalPages: 1,
+  });
     getAllActiveSectorsMock.mockResolvedValue(mockSectors(1));
     renderWithProviders(<ListClients />);
 
@@ -396,7 +420,10 @@ describe("UpsertClient", () => {
   it("Should render existing cover when editing client", async () => {
     const clients = mockClients(1);
     clients[0].cover = "https://example.com/existing-cover.png";
-    getAllClientsMock.mockResolvedValue(clients);
+    getAllClientsMock.mockResolvedValue({
+      items: clients,
+      totalPages: 1,
+    });
     getAllActiveSectorsMock.mockResolvedValue(mockSectors(1));
 
     renderWithProviders(<ListClients />);

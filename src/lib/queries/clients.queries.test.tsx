@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
+import { Pagination } from "../interfaces/pagination";
 import { Client } from "../models/client";
 import { useToggleClientFavoriteMutation } from "./clients.queries";
 import { clientKeys } from "./query-keys";
@@ -24,6 +25,13 @@ const sampleClient = {
   createdAt: "2026-01-01T00:00:00.000Z",
 } as Client;
 
+const listKey = clientKeys.list({
+  page: 1,
+  pageSize: 10,
+  query: "",
+  favorite: undefined,
+});
+
 describe("useToggleClientFavoriteMutation", () => {
   let queryClient: QueryClient;
 
@@ -35,7 +43,11 @@ describe("useToggleClientFavoriteMutation", () => {
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    queryClient.setQueryData(clientKeys.list(), [sampleClient]);
+    queryClient.setQueryData<Pagination<Client>>(listKey, {
+      items: [sampleClient],
+      totalPages: 1,
+      total: 1,
+    });
   });
 
   it("optimistically toggles favorite and rolls back on error", async () => {
@@ -59,8 +71,8 @@ describe("useToggleClientFavoriteMutation", () => {
     });
 
     await waitFor(() => {
-      const cached = queryClient.getQueryData<Client[]>(clientKeys.list());
-      expect(cached?.[0].favorite).toBe(true);
+      const cached = queryClient.getQueryData<Pagination<Client>>(listKey);
+      expect(cached?.items[0].favorite).toBe(true);
     });
 
     await act(async () => {
@@ -68,8 +80,8 @@ describe("useToggleClientFavoriteMutation", () => {
       await mutationPromise;
     });
 
-    const rolledBack = queryClient.getQueryData<Client[]>(clientKeys.list());
-    expect(rolledBack?.[0].favorite).toBe(false);
+    const rolledBack = queryClient.getQueryData<Pagination<Client>>(listKey);
+    expect(rolledBack?.items[0].favorite).toBe(false);
   });
 });
 

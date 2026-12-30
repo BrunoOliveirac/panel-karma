@@ -1,14 +1,42 @@
-import { Project } from "../models/project";
 import { api } from "../client/axios";
+import { Pagination } from "../interfaces/pagination";
+import { Project } from "../models/project";
+
+export interface ListProjectsParams {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+  clientId?: string;
+}
 
 export class ProjectService {
   /**
-   * Get all projects for the authenticated user.
-   * @returns An array of projects.
+   * Get paginated projects for the authenticated user.
+   * @param params Page, page size, search query, and optional client filter.
+   * @returns A paginated list of projects.
    */
-  public getAllProjects = async (): Promise<Project[]> => {
-    const projects = (await api.get<Project[]>("/projects/list")).data;
-    return projects;
+  public getAllProjects = async (
+    params: ListProjectsParams = {},
+  ): Promise<Pagination<Project>> => {
+    const { page = 1, pageSize = 10, query = "", clientId } = params;
+    const response = await api.get<Pagination<Project>>("/projects/list", {
+      params: {
+        page,
+        pageSize,
+        query: query.trim() || undefined,
+        clientId: clientId || undefined,
+      },
+    });
+    return response.data;
+  };
+
+  /**
+   * Get a single project by ID.
+   * @param projectId Project ID.
+   */
+  public getProjectById = async (projectId: string): Promise<Project> => {
+    const response = await api.get<Project>(`/projects/${projectId}`);
+    return response.data;
   };
 
   /**

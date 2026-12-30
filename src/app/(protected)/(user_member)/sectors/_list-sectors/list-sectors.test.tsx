@@ -94,9 +94,33 @@ const mockSector = (active: boolean) => [
   },
 ];
 
+const paginateSectors = (
+  all: ReturnType<typeof mockSectors>,
+  params: { page?: number; pageSize?: number; query?: string } = {},
+) => {
+  const { page = 1, pageSize = 10, query = "" } = params;
+  const term = query.trim().toLowerCase();
+  const filtered = term
+    ? all.filter((s) => s.name.toLowerCase().includes(term))
+    : all;
+  const start = (page - 1) * pageSize;
+  return {
+    items: filtered.slice(start, start + pageSize),
+    totalPages: Math.ceil(filtered.length / pageSize),
+    total: filtered.length,
+  };
+};
+
 describe("ListSectors", () => {
+  beforeEach(() => {
+    getAllSectorsMock.mockReset();
+    exportAllMock.mockClear();
+    exportCurrentPageMock.mockClear();
+    exportSelectedMock.mockClear();
+  });
+
   it("Should show an empty list", async () => {
-    getAllSectorsMock.mockResolvedValue([]);
+    getAllSectorsMock.mockResolvedValue(paginateSectors([]));
     renderWithProviders(<ListSectors />);
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
 
@@ -106,20 +130,25 @@ describe("ListSectors", () => {
   });
 
   it("Should load the sectors", async () => {
-    getAllSectorsMock.mockResolvedValue(mockSectors());
+    const all = mockSectors();
+    getAllSectorsMock.mockImplementation((params) =>
+      Promise.resolve(paginateSectors(all, params)),
+    );
     renderWithProviders(<ListSectors />);
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText("Sector 01")).toBeInTheDocument();
       expect(screen.getByText("Sector 10")).toBeInTheDocument();
-
       expect(screen.getByTestId("pagination-link-2")).toBeInTheDocument();
     });
   });
 
   it("Should navigate between pages", async () => {
-    getAllSectorsMock.mockResolvedValue(mockSectors(30));
+    const all = mockSectors(30);
+    getAllSectorsMock.mockImplementation((params) =>
+      Promise.resolve(paginateSectors(all, params)),
+    );
     renderWithProviders(<ListSectors />);
 
     await waitFor(() => {
@@ -128,42 +157,50 @@ describe("ListSectors", () => {
       expect(screen.getByTestId("pagination-link-3")).toBeInTheDocument();
     });
 
-    // Go to the second page
     fireEvent.click(screen.getByTestId("pagination-link-2"));
-    expect(screen.getByText("Sector 11")).toBeInTheDocument();
-    expect(screen.getByText("Sector 20")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Sector 11")).toBeInTheDocument();
+      expect(screen.getByText("Sector 20")).toBeInTheDocument();
+    });
 
-    // Go to the third page
     fireEvent.click(screen.getByTestId("pagination-link-3"));
-    expect(screen.getByText("Sector 21")).toBeInTheDocument();
-    expect(screen.getByText("Sector 30")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Sector 21")).toBeInTheDocument();
+      expect(screen.getByText("Sector 30")).toBeInTheDocument();
+    });
 
-    // Go to the first page
     fireEvent.click(screen.getByTestId("pagination-link-1"));
-    expect(screen.getByText("Sector 01")).toBeInTheDocument();
-    expect(screen.getByText("Sector 10")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Sector 01")).toBeInTheDocument();
+      expect(screen.getByText("Sector 10")).toBeInTheDocument();
+    });
   });
 
   it("Filter the sectors by name", async () => {
-    getAllSectorsMock.mockResolvedValue(mockSectors(5));
+    const all = mockSectors(5);
+    getAllSectorsMock.mockImplementation((params) =>
+      Promise.resolve(paginateSectors(all, params)),
+    );
     renderWithProviders(<ListSectors />);
     const input = screen.getByPlaceholderText(/search/i);
 
-    // Filter by Sector 01
     await userEvent.type(input, "Sector 01");
-    expect(screen.getByText("Sector 01")).toBeInTheDocument();
-    expect(screen.queryByText("Sector 02")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Sector 01")).toBeInTheDocument();
+      expect(screen.queryByText("Sector 02")).not.toBeInTheDocument();
+    });
 
-    // Search by Sector 10 and show an empty state
     await userEvent.type(input, "Sector 10");
-    expect(screen.getByText("sectors_not_found")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("sectors_not_found")).toBeInTheDocument();
+    });
   });
 
   it("Should delete a sector after confirmation", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: true });
     getAllSectorsMock
-      .mockResolvedValueOnce(mockSectors(1))
-      .mockResolvedValue([]);
+      .mockResolvedValueOnce(paginateSectors(mockSectors(1)))
+      .mockResolvedValue(paginateSectors([]));
     renderWithProviders(<ListSectors />);
 
     await waitFor(
@@ -179,8 +216,8 @@ describe("ListSectors", () => {
 
   it("Should deactivate sector status", async () => {
     getAllSectorsMock
-      .mockResolvedValueOnce(mockSector(true))
-      .mockResolvedValue(mockSector(false));
+      .mockResolvedValueOnce(paginateSectors(mockSector(true)))
+      .mockResolvedValue(paginateSectors(mockSector(false)));
     renderWithProviders(<ListSectors />);
 
     await waitFor(() => {
@@ -212,8 +249,8 @@ describe("ListSectors", () => {
 
   it("Should activate sector status", async () => {
     getAllSectorsMock
-      .mockResolvedValueOnce(mockSector(false))
-      .mockResolvedValue(mockSector(true));
+      .mockResolvedValueOnce(paginateSectors(mockSector(false)))
+      .mockResolvedValue(paginateSectors(mockSector(true)));
     renderWithProviders(<ListSectors />);
 
     await waitFor(() => {
@@ -245,7 +282,7 @@ describe("ListSectors", () => {
   });
 
   it("Should open the sector's edit modal", async () => {
-    getAllSectorsMock.mockResolvedValue(mockSectors(1));
+    getAllSectorsMock.mockResolvedValue(paginateSectors(mockSectors(1)));
     renderWithProviders(<ListSectors />);
 
     await waitFor(async () => {
@@ -256,7 +293,7 @@ describe("ListSectors", () => {
 
   it("Should cancel the deletion of a sector", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: false });
-    getAllSectorsMock.mockResolvedValue(mockSectors(1));
+    getAllSectorsMock.mockResolvedValue(paginateSectors(mockSectors(1)));
     renderWithProviders(<ListSectors />);
 
     await waitFor(async () => {
@@ -267,7 +304,10 @@ describe("ListSectors", () => {
   });
 
   it("Should export every sector, the current page, and the selection", async () => {
-    getAllSectorsMock.mockResolvedValue(mockSectors());
+    const all = mockSectors();
+    getAllSectorsMock.mockImplementation((params) =>
+      Promise.resolve(paginateSectors(all, params)),
+    );
     renderWithProviders(<ListSectors />);
 
     await waitFor(() => {
@@ -306,7 +346,7 @@ describe("ListSectors", () => {
   });
 
   it("Should open the sector's create modal", async () => {
-    getAllSectorsMock.mockResolvedValue([]);
+    getAllSectorsMock.mockResolvedValue(paginateSectors([]));
     renderWithProviders(<ListSectors />);
 
     await userEvent.click(screen.getByTestId("create-sector"));

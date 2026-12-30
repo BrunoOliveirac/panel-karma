@@ -9,7 +9,7 @@ import { SpinnerButton } from "@/components/ui/spinner-button";
 import { Switch } from "@/components/ui/switch";
 import { Project } from "@/lib/models/project";
 import { ModalInjectedProps } from "@/lib/providers/modal-provider";
-import { useClientsQuery } from "@/lib/queries/clients.queries";
+import { useAllClientsQuery } from "@/lib/queries/clients.queries";
 import { useUpsertProjectMutation } from "@/lib/queries/projects.queries";
 import { upsertProjectValidator } from "@/lib/validators/upsert-project.validator";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -31,7 +31,7 @@ export default function UpsertProject({
 }: { project?: Project } & ModalInjectedProps<boolean>) {
   const sharedT = useTranslations("shared");
   const t = useTranslations("upsert_project");
-  const { data: clients = [], isLoading: loading } = useClientsQuery();
+  const { data: clients = [], isLoading: loading } = useAllClientsQuery();
   const upsertMutation = useUpsertProjectMutation();
   const submitting = upsertMutation.isPending;
 

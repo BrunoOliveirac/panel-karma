@@ -73,7 +73,7 @@ const mockSector = {
 };
 
 const openCreateSectorModal = async () => {
-  getAllSectorsMock.mockResolvedValue([]);
+  getAllSectorsMock.mockResolvedValue({ items: [], totalPages: 0 });
   renderWithProviders(<ListSectors />);
 
   await waitFor(async () => {
@@ -85,7 +85,10 @@ const handleUpsertSector = async (
   sector?: ReturnType<typeof mockSectors>[number],
 ) => {
   upsertSectorMock.mockResolvedValue(sector?.id ?? "03");
-  getAllSectorsMock.mockResolvedValue(sector ? [sector] : []);
+  getAllSectorsMock.mockResolvedValue({
+    items: sector ? [sector] : [],
+    totalPages: sector ? 1 : 0,
+  });
 
   renderWithProviders(<ListSectors />);
 
@@ -148,7 +151,7 @@ describe("UpsertSector", () => {
       .mockImplementation(() => undefined);
 
     upsertSectorMock.mockRejectedValue(new Error("Failed"));
-    getAllSectorsMock.mockResolvedValue([]);
+    getAllSectorsMock.mockResolvedValue({ items: [], totalPages: 0 });
     renderWithProviders(<ListSectors />);
 
     await waitFor(async () => {

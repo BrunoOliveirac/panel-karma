@@ -101,13 +101,49 @@ const mockClients = (count = 15) => {
   });
 };
 
+const paginateClients = (
+  all: ReturnType<typeof mockClients>,
+  params: {
+    page?: number;
+    pageSize?: number;
+    query?: string;
+    favorite?: boolean;
+  } = {},
+) => {
+  const { page = 1, pageSize = 10, query = "", favorite } = params;
+  const term = query.trim().toLowerCase();
+  let filtered = all;
+  if (favorite !== undefined) {
+    filtered = filtered.filter((c) => c.favorite === favorite);
+  }
+  if (term) {
+    filtered = filtered.filter(
+      (c) =>
+        c.name.toLowerCase().includes(term) ||
+        c.email.toLowerCase().includes(term) ||
+        c.notes?.toLowerCase().includes(term),
+    );
+  }
+  const start = (page - 1) * pageSize;
+  return {
+    items: filtered.slice(start, start + pageSize),
+    totalPages: Math.ceil(filtered.length / pageSize),
+    total: filtered.length,
+  };
+};
+
 describe("ListClients", () => {
   beforeEach(() => {
     currentSearchParams = new URLSearchParams();
     routerPushMock.mockClear();
+    getAllClientsMock.mockReset();
+    exportAllMock.mockClear();
+    exportCurrentPageMock.mockClear();
+    exportSelectedMock.mockClear();
   });
+
   it("Should show an empty list", async () => {
-    getAllClientsMock.mockResolvedValue([]);
+    getAllClientsMock.mockResolvedValue(paginateClients([]));
     getAllActiveSectorsMock.mockResolvedValue([]);
     renderWithProviders(<ListClients />);
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
@@ -118,20 +154,25 @@ describe("ListClients", () => {
   });
 
   it("Should load the clients", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients());
+    const all = mockClients();
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
     expect(screen.getByTestId("spinner")).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText("Client 01")).toBeInTheDocument();
       expect(screen.getByText("Client 10")).toBeInTheDocument();
-
       expect(screen.getByTestId("pagination-link-2")).toBeInTheDocument();
     });
   });
 
   it("Should navigate between pages", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(30));
+    const all = mockClients(30);
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
 
     await waitFor(() => {
@@ -140,69 +181,90 @@ describe("ListClients", () => {
       expect(screen.getByTestId("pagination-link-3")).toBeInTheDocument();
     });
 
-    // Go to the second page
     fireEvent.click(screen.getByTestId("pagination-link-2"));
-    expect(screen.getByText("Client 11")).toBeInTheDocument();
-    expect(screen.getByText("Client 20")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 11")).toBeInTheDocument();
+      expect(screen.getByText("Client 20")).toBeInTheDocument();
+    });
 
-    // Go to the third page
     fireEvent.click(screen.getByTestId("pagination-link-3"));
-    expect(screen.getByText("Client 21")).toBeInTheDocument();
-    expect(screen.getByText("Client 30")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 21")).toBeInTheDocument();
+      expect(screen.getByText("Client 30")).toBeInTheDocument();
+    });
 
-    // Go to the first page
     fireEvent.click(screen.getByTestId("pagination-link-1"));
-    expect(screen.getByText("Client 01")).toBeInTheDocument();
-    expect(screen.getByText("Client 10")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 01")).toBeInTheDocument();
+      expect(screen.getByText("Client 10")).toBeInTheDocument();
+    });
   });
 
   it("Filter the clients by name", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(5));
+    const all = mockClients(5);
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
     const input = screen.getByPlaceholderText(/search/i);
 
-    // Filter by Client 01
     await userEvent.type(input, "Client 01");
-    expect(screen.getByText("Client 01")).toBeInTheDocument();
-    expect(screen.queryByText("Client 02")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 01")).toBeInTheDocument();
+      expect(screen.queryByText("Client 02")).not.toBeInTheDocument();
+    });
 
-    // Search by Client 10 and show an empty state
     await userEvent.type(input, "Client 10");
-    expect(screen.getByText("clients_not_found")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("clients_not_found")).toBeInTheDocument();
+    });
   });
 
   it("Filter the clients by e-mail", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(5));
+    const all = mockClients(5);
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
     const input = screen.getByPlaceholderText(/search/i);
 
-    // Filter by Client 03
     await userEvent.type(input, "client03@email.com");
-    expect(screen.getByText("Client 03")).toBeInTheDocument();
-    expect(screen.queryByText("Client 01")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 03")).toBeInTheDocument();
+      expect(screen.queryByText("Client 01")).not.toBeInTheDocument();
+    });
 
-    // Search by an invalid e-mail and show an empty state
     await userEvent.type(input, "07client@email.com");
-    expect(screen.getByText("clients_not_found")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("clients_not_found")).toBeInTheDocument();
+    });
   });
 
   it("Filter the clients by notes", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(5));
+    const all = mockClients(5);
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
     const input = screen.getByPlaceholderText(/search/i);
 
-    // Filter by Client 03
     await userEvent.type(input, "Client notes 05");
-    expect(screen.getByText("Client 05")).toBeInTheDocument();
-    expect(screen.queryByText("Client 04")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 05")).toBeInTheDocument();
+      expect(screen.queryByText("Client 04")).not.toBeInTheDocument();
+    });
 
-    // Show an empty state
     await userEvent.type(input, "Empty state");
-    expect(screen.getByText("clients_not_found")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("clients_not_found")).toBeInTheDocument();
+    });
   });
 
   it("Filters the favorites tab by name", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(5));
+    const all = mockClients(5);
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
 
     await waitFor(() => {
@@ -212,13 +274,18 @@ describe("ListClients", () => {
     await userEvent.click(screen.getByTestId("tab-favorite"));
     await userEvent.type(screen.getByPlaceholderText(/search/i), "Client 03");
 
-    expect(screen.getByText("Client 03")).toBeInTheDocument();
-    expect(screen.queryByText("Client 01")).not.toBeInTheDocument();
-    expect(screen.queryByText("Client 02")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 03")).toBeInTheDocument();
+      expect(screen.queryByText("Client 01")).not.toBeInTheDocument();
+      expect(screen.queryByText("Client 02")).not.toBeInTheDocument();
+    });
   });
 
   it("Returns to the first page when the search changes", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(30));
+    const all = mockClients(30);
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
 
     await waitFor(() => {
@@ -226,16 +293,23 @@ describe("ListClients", () => {
     });
 
     fireEvent.click(screen.getByTestId("pagination-link-2"));
-    expect(screen.queryByText("Client 01")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText("Client 01")).not.toBeInTheDocument();
+    });
 
     await userEvent.type(screen.getByPlaceholderText(/search/i), "Client 01");
 
-    expect(screen.getByText("Client 01")).toBeInTheDocument();
-    expect(screen.queryByText("clients_not_found")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 01")).toBeInTheDocument();
+      expect(screen.queryByText("clients_not_found")).not.toBeInTheDocument();
+    });
   });
 
   it("Returns to the first page when opening favorites", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(30));
+    const all = mockClients(30);
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
 
     await waitFor(() => {
@@ -243,38 +317,47 @@ describe("ListClients", () => {
     });
 
     fireEvent.click(screen.getByTestId("pagination-link-2"));
-    expect(screen.queryByText("Client 01")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText("Client 01")).not.toBeInTheDocument();
+    });
 
     await userEvent.click(screen.getByTestId("tab-favorite"));
 
-    expect(screen.getByText("Client 01")).toBeInTheDocument();
-    expect(screen.queryByText("Client 21")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("pagination-link-3")).not.toBeInTheDocument();
-    expect(screen.getByTestId("pagination-link-2")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Client 01")).toBeInTheDocument();
+      expect(screen.queryByText("Client 21")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("pagination-link-3")).not.toBeInTheDocument();
+      expect(screen.getByTestId("pagination-link-2")).toBeInTheDocument();
+    });
   });
 
   it("Toggle the selected category", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(5));
+    const all = mockClients(5);
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
 
     await waitFor(() => {
       expect(screen.getAllByTestId("client-card")).toHaveLength(5);
     });
 
-    // Toggle to favorites
     await userEvent.click(screen.getByTestId("tab-favorite"));
-    expect(screen.getAllByTestId("client-card")).toHaveLength(3);
+    await waitFor(() => {
+      expect(screen.getAllByTestId("client-card")).toHaveLength(3);
+    });
 
-    // Toggle to all clients
     await userEvent.click(screen.getByTestId("tab-all"));
-    expect(screen.getAllByTestId("client-card")).toHaveLength(5);
+    await waitFor(() => {
+      expect(screen.getAllByTestId("client-card")).toHaveLength(5);
+    });
   });
 
   it("Should toggle the favorite status of a client", async () => {
     const initial = mockClients(1);
     getAllClientsMock
-      .mockResolvedValueOnce(initial)
-      .mockResolvedValue([{ ...initial[0], favorite: false }]);
+      .mockResolvedValueOnce(paginateClients(initial))
+      .mockResolvedValue(paginateClients([{ ...initial[0], favorite: false }]));
     toggleFavoriteMock.mockResolvedValue("01");
     renderWithProviders(<ListClients />);
 
@@ -290,8 +373,8 @@ describe("ListClients", () => {
   it("Should delete a client after confirmation", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: true });
     getAllClientsMock
-      .mockResolvedValueOnce(mockClients(1))
-      .mockResolvedValue([]);
+      .mockResolvedValueOnce(paginateClients(mockClients(1)))
+      .mockResolvedValue(paginateClients([]));
     renderWithProviders(<ListClients />);
 
     await waitFor(
@@ -307,7 +390,7 @@ describe("ListClients", () => {
 
   it("Should cancel the deletion of a client", async () => {
     (Swal.fire as jest.Mock).mockResolvedValue({ isConfirmed: false });
-    getAllClientsMock.mockResolvedValue(mockClients(1));
+    getAllClientsMock.mockResolvedValue(paginateClients(mockClients(1)));
     renderWithProviders(<ListClients />);
 
     await waitFor(async () => {
@@ -318,7 +401,10 @@ describe("ListClients", () => {
   });
 
   it("Should export every client, the current page, and the selection", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients());
+    const all = mockClients();
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
 
     await waitFor(() => {
@@ -357,20 +443,23 @@ describe("ListClients", () => {
   });
 
   it("Should export only favorites from the favorites tab", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients());
+    const all = mockClients();
+    getAllClientsMock.mockImplementation((params) =>
+      Promise.resolve(paginateClients(all, params)),
+    );
     renderWithProviders(<ListClients />);
 
     await waitFor(() => {
       expect(screen.getByText("Client 01")).toBeInTheDocument();
     });
 
-    await userEvent.click(screen.getByTestId("select-client-01"));
-    await userEvent.click(screen.getByTestId("select-client-02"));
     await userEvent.click(screen.getByTestId("tab-favorite"));
 
     await waitFor(() => {
       expect(screen.queryByText("Client 02")).not.toBeInTheDocument();
     });
+
+    await userEvent.click(screen.getByTestId("select-client-01"));
 
     await userEvent.click(screen.getByTestId("export-menu-clients"));
     await userEvent.click(screen.getByRole("menuitem", { name: "all" }));
@@ -404,7 +493,7 @@ describe("ListClients", () => {
   });
 
   it("Should open the client's create modal", async () => {
-    getAllClientsMock.mockResolvedValue([]);
+    getAllClientsMock.mockResolvedValue(paginateClients([]));
     getAllActiveSectorsMock.mockResolvedValue([]);
     renderWithProviders(<ListClients />);
 
@@ -413,7 +502,7 @@ describe("ListClients", () => {
   });
 
   it("Should open the client's edit modal only once even when URL search params update", async () => {
-    getAllClientsMock.mockResolvedValue(mockClients(1));
+    getAllClientsMock.mockResolvedValue(paginateClients(mockClients(1)));
     getAllActiveSectorsMock.mockResolvedValue([]);
     renderWithProviders(<ListClients />);
 
@@ -430,7 +519,7 @@ describe("ListClients", () => {
   it("Should display client cover image when available", async () => {
     const clientsWithCover = mockClients(1);
     clientsWithCover[0].cover = "https://example.com/cover.png";
-    getAllClientsMock.mockResolvedValue(clientsWithCover);
+    getAllClientsMock.mockResolvedValue(paginateClients(clientsWithCover));
     renderWithProviders(<ListClients />);
 
     await waitFor(() => {

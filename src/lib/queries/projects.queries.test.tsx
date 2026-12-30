@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
+import { Pagination } from "../interfaces/pagination";
 import { Project } from "../models/project";
 import { useToggleProjectActiveMutation } from "./projects.queries";
 import { projectKeys } from "./query-keys";
@@ -21,6 +22,13 @@ const sampleProject = {
   createdAt: "2026-01-01T00:00:00.000Z",
 } as Project;
 
+const listKey = projectKeys.list({
+  page: 1,
+  pageSize: 10,
+  query: "",
+  clientId: undefined,
+});
+
 describe("useToggleProjectActiveMutation", () => {
   let queryClient: QueryClient;
 
@@ -32,7 +40,11 @@ describe("useToggleProjectActiveMutation", () => {
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    queryClient.setQueryData(projectKeys.list(), [sampleProject]);
+    queryClient.setQueryData<Pagination<Project>>(listKey, {
+      items: [sampleProject],
+      totalPages: 1,
+      total: 1,
+    });
   });
 
   it("optimistically toggles project active status and rolls back on error", async () => {
@@ -56,8 +68,8 @@ describe("useToggleProjectActiveMutation", () => {
     });
 
     await waitFor(() => {
-      const cached = queryClient.getQueryData<Project[]>(projectKeys.list());
-      expect(cached?.[0].active).toBe(false);
+      const cached = queryClient.getQueryData<Pagination<Project>>(listKey);
+      expect(cached?.items[0].active).toBe(false);
     });
 
     await act(async () => {
@@ -65,8 +77,8 @@ describe("useToggleProjectActiveMutation", () => {
       await mutationPromise;
     });
 
-    const rolledBack = queryClient.getQueryData<Project[]>(projectKeys.list());
-    expect(rolledBack?.[0].active).toBe(true);
+    const rolledBack = queryClient.getQueryData<Pagination<Project>>(listKey);
+    expect(rolledBack?.items[0].active).toBe(true);
   });
 });
 

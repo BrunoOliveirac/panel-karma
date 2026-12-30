@@ -65,7 +65,10 @@ const mockSupport = {
 };
 
 const openChangePasswordModal = async () => {
-  getAllSupportsMock.mockResolvedValue([mockSupport]);
+  getAllSupportsMock.mockResolvedValue({
+    items: [mockSupport],
+    totalPages: 1,
+  });
   renderWithProviders(<ListSupports />);
 
   await waitFor(async () => {

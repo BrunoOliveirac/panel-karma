@@ -46,16 +46,16 @@ export function useChatContactsQuery(enabled = true) {
 export function useChatMessagesInfiniteQuery(chatId: string | null) {
   return useInfiniteQuery<ChatMessagePage, Error>({
     queryKey: chatKeys.messages(chatId ?? ""),
-    initialPageParam: 1,
+    initialPageParam: undefined as string | undefined,
     enabled: Boolean(chatId),
     queryFn: ({ pageParam }) =>
       chatService.listMessages(
         chatId!,
-        pageParam as number,
+        pageParam as string | undefined,
         CHAT_MESSAGES_PAGE_SIZE,
       ),
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.hasMore ? allPages.length + 1 : undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
   });
 }
 

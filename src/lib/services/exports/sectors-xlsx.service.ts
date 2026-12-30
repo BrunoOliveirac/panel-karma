@@ -13,7 +13,7 @@ export class SectorsXlsxService {
    * @param exportParams - locale and translation function
    */
   public async exportAll({ locale, t }: IExportParams): Promise<void> {
-    const sectors = (await api.get<Sector[]>("/sectors/list")).data;
+    const sectors = (await api.get<Sector[]>("/sectors/list-all")).data;
     await this.export({ locale, t, data: sectors });
   }
 

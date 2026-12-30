@@ -1,5 +1,13 @@
 import { api } from "../client/axios";
+import { Pagination } from "../interfaces/pagination";
 import { Client } from "../models/client";
+
+export interface ListClientsParams {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+  favorite?: boolean;
+}
 
 interface UpsertClientParams {
   id?: string;
@@ -13,12 +21,41 @@ interface UpsertClientParams {
 
 export class ClientService {
   /**
-   * Get all clients for the authenticated user.
+   * Get paginated clients for the authenticated user.
+   * @param params Page, page size, search query, and optional favorite filter.
+   * @returns A paginated list of clients.
+   */
+  public getAllClients = async (
+    params: ListClientsParams = {},
+  ): Promise<Pagination<Client>> => {
+    const { page = 1, pageSize = 10, query = "", favorite } = params;
+    const response = await api.get<Pagination<Client>>("/clients/list", {
+      params: {
+        page,
+        pageSize,
+        query: query.trim() || undefined,
+        favorite: favorite !== undefined ? favorite : undefined,
+      },
+    });
+    return response.data;
+  };
+
+  /**
+   * Get every client for the authenticated user without pagination (dropdowns/exports).
    * @returns An array of clients.
    */
-  public getAllClients = async (): Promise<Client[]> => {
-    const clients = (await api.get<Client[]>("/clients/list")).data;
+  public getAllClientsUnpaginated = async (): Promise<Client[]> => {
+    const clients = (await api.get<Client[]>("/clients/list-all")).data;
     return clients;
+  };
+
+  /**
+   * Get a single client by ID.
+   * @param clientId Client ID.
+   */
+  public getClientById = async (clientId: string): Promise<Client> => {
+    const response = await api.get<Client>(`/clients/${clientId}`);
+    return response.data;
   };
 
   /**

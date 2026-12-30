@@ -9,10 +9,13 @@ describe("ClientService", () => {
   const service = new ClientService();
 
   it("lists clients for the logged user", async () => {
-    apiMock.get.mockResolvedValue({ data: [{ id: "01" }] });
+    const page = { items: [{ id: "01" }], totalPages: 1, total: 1 };
+    apiMock.get.mockResolvedValue({ data: page });
 
-    await expect(service.getAllClients()).resolves.toEqual([{ id: "01" }]);
-    expect(apiMock.get).toHaveBeenCalledWith("/clients/list");
+    await expect(service.getAllClients()).resolves.toEqual(page);
+    expect(apiMock.get).toHaveBeenCalledWith("/clients/list", {
+      params: { page: 1, pageSize: 10, query: undefined, favorite: undefined },
+    });
   });
 
   it("checks whether an email is available", async () => {

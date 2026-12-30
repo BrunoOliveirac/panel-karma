@@ -187,7 +187,7 @@ describe("Notifications", () => {
 
     expect(await screen.findByText("notifications_not_found")).toBeInTheDocument();
     expect(getNotificationsMock).toHaveBeenCalledWith({
-      page: 1,
+      cursor: undefined,
       query: "",
       status: "all",
     });
@@ -216,7 +216,7 @@ describe("Notifications", () => {
 
     await waitFor(() => {
       expect(getNotificationsMock).toHaveBeenCalledWith({
-        page: 1,
+        cursor: undefined,
         query: "",
         status: "unread",
       });
@@ -235,7 +235,7 @@ describe("Notifications", () => {
 
     await waitFor(() => {
       expect(getNotificationsMock).toHaveBeenCalledWith({
-        page: 1,
+        cursor: undefined,
         query: "",
         status: "read",
       });
@@ -256,7 +256,7 @@ describe("Notifications", () => {
 
     await waitFor(() => {
       expect(getNotificationsMock).toHaveBeenCalledWith({
-        page: 1,
+        cursor: undefined,
         query: "Bob",
         status: "all",
       });
@@ -278,10 +278,11 @@ describe("Notifications", () => {
       referenceLabel: "Carol",
     });
 
-    getNotificationsMock.mockImplementation(({ page }: NotificationListParams) =>
+    getNotificationsMock.mockImplementation(({ cursor }: NotificationListParams) =>
       Promise.resolve({
-        notifications: page === 1 ? [pageOne] : [pageTwo],
-        hasMore: page === 1,
+        notifications: !cursor ? [pageOne] : [pageTwo],
+        hasMore: !cursor,
+        nextCursor: !cursor ? "cursor-1" : null,
         counts: { all: 2, unread: 2, read: 0 },
       }),
     );
@@ -295,7 +296,7 @@ describe("Notifications", () => {
 
     await waitFor(() => {
       expect(getNotificationsMock).toHaveBeenCalledWith({
-        page: 2,
+        cursor: "cursor-1",
         query: "",
         status: "all",
       });
@@ -380,7 +381,7 @@ describe("Notifications", () => {
     fireEvent.click(screen.getByTestId("tab-unread"));
     await waitFor(() => {
       expect(getNotificationsMock).toHaveBeenCalledWith({
-        page: 1,
+        cursor: undefined,
         query: "",
         status: "unread",
       });

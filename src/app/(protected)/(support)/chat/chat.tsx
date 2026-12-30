@@ -35,7 +35,7 @@ import ChatSidebar, { ChatSidebarTab } from "./_chat-sidebar/chat-sidebar";
 import ChatWindow from "./_chat-window/chat-window";
 import NewChatModal from "./_new-chat-modal/new-chat-modal";
 
-type MessagesInfiniteData = InfiniteData<ChatMessagePage, number>;
+type MessagesInfiniteData = InfiniteData<ChatMessagePage, string | undefined>;
 
 function upsertChatSummary(
   list: ChatSummary[],

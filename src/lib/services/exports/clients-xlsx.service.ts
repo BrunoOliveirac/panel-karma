@@ -19,7 +19,8 @@ export class ClientsXlsxService {
     t,
     data,
   }: IExportParams & { data?: Client[] }): Promise<void> {
-    const clients = data ?? (await api.get<Client[]>("/clients/list")).data;
+    const clients =
+      data ?? (await api.get<Client[]>("/clients/list-all")).data;
     await this.export({ locale, t, data: clients });
   }
 

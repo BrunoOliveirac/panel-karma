@@ -26,7 +26,8 @@ export interface NotificationCounts {
 }
 
 export interface NotificationListParams {
-  page: number;
+  cursor?: string;
+  pageSize?: number;
   query: string;
   status: NotificationStatus;
 }
@@ -34,5 +35,6 @@ export interface NotificationListParams {
 export interface NotificationListResponse {
   notifications: Notification[];
   hasMore: boolean;
+  nextCursor?: string | null;
   counts: NotificationCounts;
 }
