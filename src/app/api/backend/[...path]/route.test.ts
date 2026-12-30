@@ -17,6 +17,17 @@ jest.mock("next/headers", () => ({
   })),
 }));
 
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...extraHeaders },
+  });
+}
+
 describe("backend proxy", () => {
   const fetchMock = jest.fn();
 
@@ -33,12 +44,7 @@ describe("backend proxy", () => {
       return undefined;
     });
 
-    fetchMock.mockResolvedValue({
-      status: 200,
-      ok: true,
-      text: async () => JSON.stringify({ ok: true }),
-      headers: new Headers({ "Content-Type": "application/json" }),
-    });
+    fetchMock.mockImplementation(async () => jsonResponse({ ok: true }));
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 
@@ -70,29 +76,16 @@ describe("backend proxy", () => {
 
   it("transparently refreshes and retries when Spring Boot returns 401", async () => {
     fetchMock
-      .mockResolvedValueOnce({
-        status: 401,
-        ok: false,
-        text: async () => JSON.stringify({ message: "Unauthorized" }),
-        headers: new Headers({ "Content-Type": "application/json" }),
-      })
-      .mockResolvedValueOnce({
-        status: 200,
-        ok: true,
-        json: async () => ({
+      .mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401))
+      .mockResolvedValueOnce(
+        jsonResponse({
           accessToken: "new-access-jwt",
           refreshToken: "new-refresh-token",
           accessTokenExpiresIn: 900,
           refreshTokenExpiresIn: 1209600,
         }),
-        headers: new Headers({ "Content-Type": "application/json" }),
-      })
-      .mockResolvedValueOnce({
-        status: 200,
-        ok: true,
-        text: async () => JSON.stringify({ items: [1, 2] }),
-        headers: new Headers({ "Content-Type": "application/json" }),
-      });
+      )
+      .mockResolvedValueOnce(jsonResponse({ items: [1, 2] }));
 
     const response = await GET(
       new NextRequest("http://localhost/api/backend/clients/list/01"),
@@ -119,23 +112,15 @@ describe("backend proxy", () => {
     );
 
     fetchMock
-      .mockResolvedValueOnce({
-        status: 200,
-        ok: true,
-        json: async () => ({
+      .mockResolvedValueOnce(
+        jsonResponse({
           accessToken: "renewed-access",
           refreshToken: "renewed-refresh",
           accessTokenExpiresIn: 900,
           refreshTokenExpiresIn: 1209600,
         }),
-        headers: new Headers({ "Content-Type": "application/json" }),
-      })
-      .mockResolvedValueOnce({
-        status: 200,
-        ok: true,
-        text: async () => JSON.stringify({ ok: true }),
-        headers: new Headers({ "Content-Type": "application/json" }),
-      });
+      )
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
 
     const response = await GET(
       new NextRequest("http://localhost/api/backend/clients/list/01"),
@@ -152,18 +137,10 @@ describe("backend proxy", () => {
 
   it("clears cookies when refresh fails after 401", async () => {
     fetchMock
-      .mockResolvedValueOnce({
-        status: 401,
-        ok: false,
-        text: async () => JSON.stringify({ message: "Unauthorized" }),
-        headers: new Headers({ "Content-Type": "application/json" }),
-      })
-      .mockResolvedValueOnce({
-        status: 401,
-        ok: false,
-        text: async () => JSON.stringify({ message: "Invalid refresh token" }),
-        headers: new Headers({ "Content-Type": "application/json" }),
-      });
+      .mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401))
+      .mockResolvedValueOnce(
+        jsonResponse({ message: "Invalid refresh token" }, 401),
+      );
 
     const response = await GET(
       new NextRequest("http://localhost/api/backend/clients/list/01"),
@@ -192,25 +169,15 @@ describe("backend proxy", () => {
       if (url.endsWith("/auth/refresh")) {
         refreshCount += 1;
         await new Promise((resolve) => setTimeout(resolve, 10));
-        return {
-          status: 200,
-          ok: true,
-          json: async () => ({
-            accessToken: "single-flight-access",
-            refreshToken: "single-flight-refresh",
-            accessTokenExpiresIn: 900,
-            refreshTokenExpiresIn: 1209600,
-          }),
-          headers: new Headers({ "Content-Type": "application/json" }),
-        };
+        return jsonResponse({
+          accessToken: "single-flight-access",
+          refreshToken: "single-flight-refresh",
+          accessTokenExpiresIn: 900,
+          refreshTokenExpiresIn: 1209600,
+        });
       }
 
-      return {
-        status: 200,
-        ok: true,
-        text: async () => JSON.stringify({ ok: true }),
-        headers: new Headers({ "Content-Type": "application/json" }),
-      };
+      return jsonResponse({ ok: true });
     });
 
     const [res1, res2] = await Promise.all([
@@ -263,19 +230,16 @@ describe("backend proxy", () => {
   });
 
   it("copies Retry-After from a rate-limited API response", async () => {
-    fetchMock.mockResolvedValue({
-      status: 429,
-      ok: false,
-      text: async () =>
-        JSON.stringify({
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
           code: "RATE_LIMIT",
           detail: "Too many requests. Try again later.",
-        }),
-      headers: new Headers({
-        "Content-Type": "application/json",
-        "Retry-After": "30",
-      }),
-    });
+        },
+        429,
+        { "Retry-After": "30" },
+      ),
+    );
 
     const response = await POST(
       new NextRequest("http://localhost/api/backend/clients", {
@@ -287,6 +251,92 @@ describe("backend proxy", () => {
 
     expect(response.status).toBe(429);
     expect(response.headers.get("Retry-After")).toBe("30");
+  });
+
+  it("preserves binary upload bytes and multipart boundary across 401 retry", async () => {
+    const binaryPayload = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0xfe, 0x80,
+    ]);
+    const contentType = "multipart/form-data; boundary=----KarmaBoundary123";
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          accessToken: "refreshed-access",
+          refreshToken: "refreshed-refresh",
+          accessTokenExpiresIn: 900,
+          refreshTokenExpiresIn: 1209600,
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ uploaded: true }, 201));
+
+    const request = new NextRequest("http://localhost/api/backend/files", {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body: binaryPayload,
+    });
+
+    const response = await POST(request, {
+      params: Promise.resolve({ path: ["files"] }),
+    });
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toEqual({ uploaded: true });
+
+    const firstAttemptInit = fetchMock.mock.calls[0][1];
+    const retryAttemptInit = fetchMock.mock.calls[2][1];
+
+    expect(firstAttemptInit.headers.get("Content-Type")).toBe(contentType);
+    expect(retryAttemptInit.headers.get("Content-Type")).toBe(contentType);
+    expect(new Uint8Array(firstAttemptInit.body as ArrayBuffer)).toEqual(
+      binaryPayload,
+    );
+    expect(new Uint8Array(retryAttemptInit.body as ArrayBuffer)).toEqual(
+      binaryPayload,
+    );
+  });
+
+  it("streams binary downloads while preserving Content-Type and Content-Disposition", async () => {
+    const pdfBytes = new Uint8Array([
+      0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0xff, 0x00, 0xab, 0xcd,
+    ]);
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(pdfBytes, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": 'attachment; filename="report.pdf"',
+          "Cache-Control": "private, max-age=60",
+        },
+      }),
+    );
+
+    const response = await GET(
+      new NextRequest("http://localhost/api/backend/reports/1"),
+      { params: Promise.resolve({ path: ["reports", "1"] }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/pdf");
+    expect(response.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="report.pdf"',
+    );
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=60");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(pdfBytes);
+  });
+
+  it("handles 204 No Content responses without throwing", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const response = await DELETE(
+      new NextRequest("http://localhost/api/backend/x", { method: "DELETE" }),
+      { params: Promise.resolve({ path: ["x"] }) },
+    );
+
+    expect(response.status).toBe(204);
+    expect(response.body).toBeNull();
   });
 
   it("exposes PUT, PATCH and DELETE helpers", async () => {
