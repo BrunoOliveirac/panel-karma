@@ -84,6 +84,7 @@ test("Should edit a project successfully", async ({ userPage }) => {
 
   const now = new Date().getTime().toString().slice(-5);
   await userPage.getByTestId("upsert-project-name").fill(`Project ${now}`);
+  await selectFirstClient(userPage);
   await userPage.getByTestId("upsert-project-save").click();
 
   await expect(userPage.getByText("Project Details")).not.toBeVisible();

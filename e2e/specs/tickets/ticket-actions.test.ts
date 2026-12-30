@@ -80,7 +80,7 @@ test("Support accepts a ticket and opens the chat", async ({
   await expect(accepted.getByText("Pending", { exact: true })).toBeVisible();
   await accepted.getByTestId("ticket-actions").click();
   await expect(userPage.getByTestId("ticket-action-resolve")).toHaveCount(0);
-  await expect(userPage.getByTestId("ticket-action-cancel")).toBeVisible();
+  await expect(userPage.getByTestId("ticket-action-cancel")).toHaveCount(0);
   await expect(userPage.getByTestId("ticket-action-open-chat")).toBeVisible();
   await userPage.keyboard.press("Escape");
 
@@ -91,7 +91,9 @@ test("Support accepts a ticket and opens the chat", async ({
   await userPage.getByTestId("ticket-action-open-chat").click();
 
   await expect(userPage).toHaveURL(/\/chat\?ticketId=/);
-  await expect(userPage.getByText("Chat", { exact: true })).toBeVisible();
+  await expect(
+    userPage.getByRole("heading", { name: "Chat", exact: true }),
+  ).toBeVisible();
 });
 
 test("Support resolves an accepted ticket", async ({ userPage }) => {

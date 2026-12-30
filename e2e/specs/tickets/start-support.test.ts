@@ -37,8 +37,9 @@ test("Should create a support successfully", async ({ userPage }) => {
   await createTicket(userPage, title, "Paper jam");
 
   await searchTickets(userPage, title);
-  await expect(ticketCard(userPage, title)).toBeVisible();
-  await expect(userPage.getByText("Paper jam")).toBeVisible();
+  const card = ticketCard(userPage, title);
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Paper jam")).toBeVisible();
 });
 
 test("Should hide start support from support users", async ({

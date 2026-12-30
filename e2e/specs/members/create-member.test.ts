@@ -120,7 +120,7 @@ test("Should see error when e-mail is already linked", async ({ userPage }) => {
 
   const firstMemberRow = userPage.getByTestId("member-row").first();
   await expect(firstMemberRow).toBeVisible();
-  const email = await firstMemberRow.locator("td").nth(1).innerText();
+  const email = await firstMemberRow.locator("td").nth(2).innerText();
 
   await openCreateMemberModal(userPage);
 

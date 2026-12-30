@@ -8,27 +8,35 @@ interface LoginParams {
   type: UserTypeEnum;
 }
 
-function isProfileResponse(response: Response) {
+function isAuthResponse(response: Response) {
+  const url = response.url();
   return (
-    response.url().includes("/api/backend/profile") &&
-    response.request().method() === "GET" &&
-    response.ok()
+    (url.includes("/api/login") || url.includes("/api/register")) &&
+    response.request().method() === "POST"
   );
 }
 
 /**
  * After login/register the BFF stores HttpOnly `access_token` and `refresh_token`
- * cookies, then loads `/profile` on the protected layout and redirects by user type.
- * Start listening before the submit click to avoid missing a fast response.
+ * cookies, then the protected layout hydrates `/profile` on the server and
+ * redirects by user type. Start listening before the submit click to avoid
+ * missing a fast response.
  */
 export async function waitForAuthBootstrap(
   page: Page,
   type: UserTypeEnum,
   submit: () => Promise<void>,
 ) {
-  const profileResponse = page.waitForResponse(isProfileResponse);
+  const authResponsePromise = page.waitForResponse(isAuthResponse);
   await submit();
-  await profileResponse;
+  const authResponse = await authResponsePromise;
+
+  if (!authResponse.ok()) {
+    throw new Error(
+      `Auth request failed: ${authResponse.request().method()} ${authResponse.url()} returned ${authResponse.status()}`,
+    );
+  }
+
   await page.waitForURL(UserRouteMap.get(type)!);
 }
 

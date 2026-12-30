@@ -133,10 +133,18 @@ test("Should edit a client successfully", async ({ userPage }) => {
     .getByTestId("upsert-client-email")
     .fill(`client${now}@email.com`);
 
+  // Ensure an active sector is selected (previous tests may have deleted the original sector)
+  await userPage.getByTestId("upsert-client-sector-trigger").click();
+  await userPage.getByRole("listbox").getByRole("option").first().click();
+
   await userPage.getByTestId("upsert-client-save").click();
 
   // Check if the modal is closed
   await expect(userPage.getByText("Client Details")).not.toBeVisible();
+
+  // Filter the list since renaming can move the client's sorted position
+  const filterElement = userPage.getByTestId("list-clients-search");
+  await filterElement.fill(now);
 
   // Check the new client name
   await expect(userPage.getByTestId("client-name").first()).toHaveText(

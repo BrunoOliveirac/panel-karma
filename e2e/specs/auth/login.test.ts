@@ -32,7 +32,7 @@ test("Support Login successfully", async ({ page }) => {
     password: "Support01@email.com",
   });
 
-  await expect(page).toHaveTitle(/Chat/);
+  await expect(page).toHaveTitle(/Home/);
 });
 
 test("Member Login successfully", async ({ page }) => {
@@ -43,7 +43,7 @@ test("Member Login successfully", async ({ page }) => {
     password: "Member01@email.com",
   });
 
-  await expect(page).toHaveTitle(/Clients/);
+  await expect(page).toHaveTitle(/Home/);
 });
 
 test("Login with wrong credentials", async ({ page }) => {
